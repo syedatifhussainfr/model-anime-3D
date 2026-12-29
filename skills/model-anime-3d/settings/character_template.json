@@ -1,0 +1,12 @@
+{
+ "_help": "Only what differs from settings/base.json belongs here. Meaning of every value: references/settings.md. Keys that start with _ are comments.",
+ "name": "My_Character",
+ "height_m": 1.6,
+ "parts": {"skirt": true, "apron": false, "belt": true, "cap": false, "emblem": false, "socks": true, "cuffs": true},
+ "colors": {"skin": "#FFDFD0", "hair": "#3A3F55", "shirt": "#F4F4F8", "skirt": "#2E3A5C", "socks": "#2B3047", "shoes": "#4A3630"},
+ "reference": {
+  "image": "reference/sheet.png",
+  "background": "#EEEEEE",
+  "views": {}
+ }
+}

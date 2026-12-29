@@ -1,0 +1,6 @@
+{
+  "name": "model-anime-3d",
+  "description": "Anime reference sheet to rigged 3D character in Blender, with an animation library and a separate skill for new animations.",
+  "version": "1.0.0",
+  "author": { "name": "syedatifhussainfr" }
+}

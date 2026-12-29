@@ -1,0 +1,12 @@
+{
+  "name": "model-anime-3d",
+  "description": "Anime reference sheet to rigged 3D character in Blender",
+  "owner": { "name": "syedatifhussainfr" },
+  "plugins": [
+    {
+      "name": "model-anime-3d",
+      "source": ".",
+      "description": "Reference sheet to editable, rigged anime character with an animation library, and a separate skill for new animations from 12 reference frames."
+    }
+  ]
+}

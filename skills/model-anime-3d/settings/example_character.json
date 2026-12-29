@@ -1,0 +1,103 @@
+{
+ "_help": "Example of a second character: trousers and a vest instead of a skirt, other colours, slightly taller, larger eyes.",
+ "name": "Example_Courier",
+ "height_m": 1.68,
+ "parts": {
+  "skirt": false,
+  "apron": false,
+  "belt": true,
+  "cap": false,
+  "emblem": false,
+  "socks": false,
+  "cuffs": true
+ },
+ "colors": {
+  "skin": "#F6CDB4",
+  "hair": "#2F6F73",
+  "shirt": "#F2EEE4",
+  "shoes": "#6B4430"
+ },
+ "face": {
+  "eye_size": [
+   1.06,
+   1.08
+  ]
+ },
+ "shells": [
+  {
+   "name": "Trousers",
+   "legs": [
+    70,
+    560
+   ],
+   "torso": [
+    440,
+    612
+   ],
+   "offset": [
+    [
+     62,
+     9
+    ],
+    [
+     110,
+     9
+    ],
+    [
+     190,
+     7
+    ],
+    [
+     225,
+     7
+    ],
+    [
+     290,
+     12
+    ],
+    [
+     360,
+     8
+    ],
+    [
+     440,
+     5
+    ],
+    [
+     612,
+     3
+    ]
+   ],
+   "color": "#34405E"
+  },
+  {
+   "name": "Vest",
+   "torso": [
+    622,
+    758
+   ],
+   "offset": [
+    [
+     622,
+     6
+    ],
+    [
+     650,
+     8
+    ],
+    [
+     735,
+     7
+    ],
+    [
+     758,
+     5
+    ]
+   ],
+   "color": "#C9803C"
+  }
+ ],
+ "shirt": {
+  "button_heights": []
+ }
+}
