@@ -11,11 +11,7 @@ Every view is laid over your drawing at 50 % opacity and turned into an outline 
 
 ## Install
 
-The repository is private: sign in to GitHub once on the computer.
-
 ```
-gh auth login
-gh auth setup-git
 claude plugin marketplace add syedatifhussainfr/model-anime-3D
 claude plugin install model-anime-3d@model-anime-3d
 ```
@@ -75,6 +71,10 @@ python run.py --help
 - **Animation:** 12 images of the movement, whole body, front view, same camera and size. None available? The skill draws its own storyboard and asks you to agree first.
 
 Suited to standing human anime figures with short to medium hair. Limits: `skills/model-anime-3d/references/limits.md`.
+
+## License
+
+MIT, see `LICENSE`.
 
 ## Author
 
