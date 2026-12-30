@@ -11,6 +11,12 @@ Output in `DIR/library`: `Animation_Master.blend` (all actions, also as separate
 **Combining**, in Blender: 3D view, N panel, tab "Character". Or in a terminal:
 `blender -b DIR/library/Animation_Master.blend --python scripts/blender/anim_library.py -- --body E09 --face E02 --eyes Natural_Blink --say "hello there" --frames 72 --hold --out talk.blend`
 
+**Hair and skirt** are simulated for every clip (`softbody.py`): springs with weight, held off from head, neck, shoulders, chest and legs. A loop is simulated until it repeats by itself. `physics.soft` makes them looser. Every bone key can still be edited.
+
+**Expressions** come from `expressions` in `character.json` if the character has its own ([design.md](design.md)).
+
+**Talking for longer than one gesture**: [talking.md](talking.md). A ready walk: `settings/examples/walk.json`.
+
 ## Own animations (`DIR/animations/<ID>.json`)
 Twelve key poses become frames 1, 3, 5 ... 23 at 24 fps; the frames between are calculated without overshooting. Pose 12 must equal pose 1 so that it loops (`"loop": false` for a movement that does not return).
 

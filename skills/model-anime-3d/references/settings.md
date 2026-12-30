@@ -7,6 +7,8 @@ Write only what differs from `settings/base.json`. A misspelled key stops the bu
 | `name`, `height_m` | name of the files, real height |
 | `parts` | on or off: `skirt`, `apron` (needs skirt), `belt`, `cap`, `emblem` (needs cap), `socks`, `cuffs`, `hoodie` (replaces the shirt), `trousers` (replaces skirt and belt), `sneakers` |
 | `colors` | give the main colours `skin hair iris brow lash shirt skirt apron belt cap emblem socks shoes sole undersuit outline`; shadows, shine and seams (`hair_shadow`, `skin_blush` ...) follow by themselves unless you set them |
+| `design` | `mode` `inspired` or `own`, `inspired_by` note, `seed` and `fringe` written by `run.py design` ([design.md](design.md)) |
+| `expressions` | the character's own faces: `{"E02": {"Smile": 0.6, "Corner_Up_L": 0.5}}`; a clip that is not named keeps the standard face |
 | `shells` | garments that follow the body: trousers, shorts, leggings, vest, gloves |
 | `reference` | sheet, background, views, `tolerance` |
 

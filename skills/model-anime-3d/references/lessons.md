@@ -36,3 +36,10 @@
 | Hands like boards | tapered fingers, visible palm, thumb that grows out of the palm, thinner line | `compare/poses.png` |
 | Open mouth torn after thinning the mesh | closed lips share their points: tell them apart slightly opened | open mouth in `compare/unity.png` |
 | Jaw outline stayed when the mouth opened | the outline follows the face shapes | open mouth in `compare/unity.png` |
+| New character looked like the last one | an inspiration is never a copy: hair, face and expressions of its own | `design`, `unique` |
+| Hairstyle passed the numbers but the skull showed at the temple | numbers do not see holes: look from the side | step 6 of the skill, `compare/head_turn.png` |
+| Hair and skirt followed by a fixed delay and could enter the body | simulate them with collision | hair and skirt against the body, every frame |
+| Hand snapped for one frame between two key poses | a key far beside its neighbours is moved towards them | `jumps` in the movement check |
+| Bare leg below a lifted hem counted as clipping | judge against the hem at that place, prove a new check on a forced collision and on a picture | built into `soft_clip.py` |
+| Thicker leg colliders crumpled the skirt | colliders only grow with the legs | hair and skirt outside the body, every stored movement |
+| Talking character stood like a statue between gestures | breath, weight, gaze and blinks never stop | freezing and blinks in `talk` |

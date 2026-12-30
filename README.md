@@ -7,7 +7,7 @@ Two Claude skills that turn an anime character reference sheet into an editable,
 | model-anime-3d | `/model-anime-3d:model-anime-3d` | reference sheet in, rigged character, Unity FBX and 24 animations out (`.blend .glb .fbx .png .mp4`) |
 | animate-character | `/model-anime-3d:animate-character` | one new 24 fps animation from 12 reference frames; runs only when you ask for it |
 
-Every view is laid over your drawing at 50 % opacity and turned into an outline map (red = drawing, blue = model, black = both agree). Claude names the differences, corrects them and compares again, in a loop. Every animation is checked on every frame. New characters need no code changes: all their values live in one `character.json`.
+Every view is laid over your drawing at 50 % opacity and turned into an outline map (red = drawing, blue = model, black = both agree). Claude names the differences, corrects them and compares again, in a loop. Every animation is checked on every frame. A new character is only inspired by a sheet: it gets a hairstyle, face and expressions of its own, and a check compares it with your other characters. Hair and skirt are simulated with collision. New characters need no code changes: all their values live in one `character.json`.
 
 ## Install
 
@@ -58,10 +58,12 @@ Without Claude, in the same `scripts` folder:
 
 ```
 python run.py new --project MyCharacter
+python run.py design --project MyCharacter
 python run.py model --project MyCharacter
 python run.py build --project MyCharacter
 python run.py unity --project MyCharacter
 python run.py library --project MyCharacter
+python run.py talk T01 --project MyCharacter
 python run.py report --project MyCharacter
 python run.py --help
 ```
