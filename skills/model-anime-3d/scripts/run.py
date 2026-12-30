@@ -2,6 +2,8 @@
 """One command for every step (Windows, macOS, Linux; needs only Python 3.9+ and Blender 5.3+).
   python run.py check                         are Blender and the other tools installed?
   python run.py new       --project DIR       new character folder with a character.json to fill in
+  python run.py design [SEED] [hair face expressions]   gives the character a hairstyle, face and expressions of its own (or only the parts named)
+  python run.py unique [FOLDER ...]           is it different enough from the standard character, the character folders beside it and those named?
   python run.py figures   --project DIR       find the figures on the reference sheet
   python run.py measure VIEW [STEP]           grid and outline table of one view
   python run.py model     --project DIR       build the model quickly, check it, compare it with the drawing
@@ -11,9 +13,10 @@
   python run.py build                         full build with cloth and hair simulation: .blend, .glb, .fbx, textures
   python run.py poses                         the model bent like in an animation: hands, elbows, hips, knees (part of 'model' too)
   python run.py unity                         light, rigged FBX for Unity (Humanoid bone names, T-pose, textures beside it), checked after opening it again
-  python run.py library [CLIP ...]            animation library: rig, 24 clips + own clips, movement check
+  python run.py library [CLIP ...]            animation library: rig, 24 clips + own clips, hair and skirt simulation, movement check
   python run.py storyboard|lines|frames CLIP  12 reference frames: draw them | lay the pose lines over them | compare with the result
   python run.py animation CLIP                add one own clip: build, movement check, comparison with its reference frames, video
+  python run.py talk ID                       a talking scene from talks/ID.json: words, gestures, breath, gaze and blinks; checked on every frame, filmed
   python run.py render|export [CLIP ...]      transparent PNG + MP4 + contact sheet | .blend, GLB, FBX; every file is checked
   python run.py report                        all results as one PASS / FAIL list
 Default project folder: the current one. --jobs N: how many Blenders at once."""
@@ -106,11 +109,17 @@ def c_new(a):
     if os.path.exists(P_("character.json")): sys.exit(f"{P_('character.json')} exists already; nothing was changed.")
     for d in ("reference", "animations"): os.makedirs(P_(d), exist_ok=True)
     shutil.copy(os.path.join(SKILL, "settings", "character_template.json"), P_("character.json")); print(f"New character in {PROJECT}\n1. put the reference sheet into reference/ (sheet.png)\n2. run.py figures, then fill in character.json (references/measuring.md)")
+def design(): sys.path.insert(0, HERE); sys.dont_write_bytecode = True; import design as D; return D
+def c_design(a):
+    views(); bad = [w for w in a.what if not w.isdigit() and w not in ("hair", "face", "expressions")]
+    if bad: sys.exit(f"Unknown: {', '.join(bad)}. Use a number as seed and the parts hair, face, expressions")
+    design().make(PROJECT, next((w for w in a.what if w.isdigit()), None), [w for w in a.what if not w.isdigit()]); design().check(PROJECT); print("Now build and LOOK: run.py model. Not the right style? Another seed: run.py design 7")
+def c_unique(a): views(); return 0 if design().check(PROJECT, a.what) else 1
 def c_figures(a): job("measure.py", "FIGURES")
 def c_measure(a): job("measure.py", *(a.what or ["front"]))
 def c_compare(a, blend=None): V = a.what or views(); parallel([j("compare.py", v, blend=blend or MODEL()) for v in V]) if V else print("No reference.views in character.json: the comparison was skipped")
 def c_model(a):
-    V = views(); job("build_character.py", name="build_model", env={"CHAR_STAGE": "model", "CHAR_TEXDIV": "2"}); parallel([j("check_model.py", blend=MODEL()), j("preview.py", blend=MODEL()), j("poses.py", blend=MODEL())] + [j("compare.py", v, blend=MODEL()) for v in V])
+    V = views(); design().check(PROJECT); job("build_character.py", name="build_model", env={"CHAR_STAGE": "model", "CHAR_TEXDIV": "2"}); parallel([j("check_model.py", blend=MODEL()), j("preview.py", blend=MODEL()), j("poses.py", blend=MODEL())] + [j("compare.py", v, blend=MODEL()) for v in V])
     if not V: print("No reference.views in character.json: the comparison was skipped")
     else: record(V)
     print("\nNow LOOK at every picture in", P_("compare", "closeups"), "and", P_("compare"))
@@ -169,6 +178,23 @@ def c_animation(a):
     if not os.path.isdir(d) or len([f for f in os.listdir(d) if f[0].isdigit()]) < 12: sys.exit(f"{d} needs 12 reference frames (01.png ... 12.png). None available? Draw them first: run.py storyboard {i}")
     if not os.path.exists(MASTER()): job("rig_face.py", blend=BEST())
     job("build_library.py", blend=MASTER(), env={"CHAR_CLIPS": i}); motion([i]); job("frames.py", "COMPARE", i, blend=MASTER()); render([i]); print("\nNow LOOK at the pictures in", P_("library", "checks"), "and at", P_("library", "sheets", clips([i])[i] + ".png"))
+def c_talk(a):
+    """builds the scene; a gesture that touches something is left out, any other contact makes all movements a little smaller, then it is built and checked again"""
+    if len(a.what) != 1: sys.exit("Name one scene, for example: run.py talk T01   (talks/T01.json, format: references/talking.md)")
+    i = a.what[0]; T = P_("library", "talks"); os.makedirs(T, exist_ok=True); os.makedirs(P_("library", "checks"), exist_ok=True); f = os.path.join(T, i + "_room.json"); film = os.path.join(T, i + ".blend"); room = {"size": 1., "without": []}
+    if os.path.exists(f): os.remove(f)
+    if not os.path.exists(MASTER()): sys.exit("The scene uses the gestures of the animation library: run.py library first")
+    for n in range(7):
+        job("talk.py", i, blend=MASTER(), name="talk_" + i); d = json.load(open(os.path.join(T, i + "_info.json"), encoding="utf-8")); N = d["frames"]; k = max(1, min(JOBS, N//30)); cut = [1 + (N - 1)*q//k for q in range(k + 1)]; tmp = [os.path.join(T, f"_check_{q}.json") for q in range(k)]
+        parallel([j("clip_check.py", i, t, f"{x}-{y}", blend=film, name=f"talk_check_{i}_{q}") for q, (t, x, y) in enumerate(zip(tmp, cut, cut[1:]))]); R = [json.load(open(t, encoding="utf-8"))[i] for t in tmp]; [os.remove(t) for t in tmp]; bad = [p for r in R for p in r["problems"]]; hits = [v[1] for r in R for v in list(r["clip"].values()) + list(r["soft_mm"].values())] + [r["jolt_deg"][2] for r in R if any("jumps" in p for p in r["problems"])]
+        if not bad: break
+        drop = sorted({g["line"] for h in hits for g in d["gestures"] if g["a"] <= h <= g["b"]} - set(room["without"]))
+        if n == 6: break
+        if drop: room["without"] += drop; print("again, without the gesture of line " + ", ".join(str(x + 1) for x in drop))
+        else: room["size"] = round(room["size"]*.75, 3); print(f"again, all movements at {room['size']*100:.0f} %")
+        json.dump(room, open(f, "w", encoding="utf-8"))
+    bad += d["problems"]; json.dump({i: {"ok": not bad, "problems": bad, "leg_gap_mm": min(r["leg_gap_mm"] for r in R), "left_out": room["without"], "size": room["size"]}}, open(P_("library", "checks", f"motion_{i}.json"), "w", encoding="utf-8"), indent=1); print("PASS" if not bad else "FAIL", i, "; ".join(bad) or "alive, nothing crosses, nothing jumps" + (f" (left out: the gesture of line {', '.join(str(x + 1) for x in room['without'])})" if room["without"] else ""))
+    W = os.path.join(T, i + "_frames"); shutil.rmtree(W, ignore_errors=True); os.makedirs(W); k = max(1, min(JOBS, 4)); cut = [N*q//k for q in range(k + 1)]; parallel([j("talk.py", "PICTURES", i, x + 1, y, blend=film, name=f"talk_pictures_{i}_{q}") for q, (x, y) in enumerate(zip(cut, cut[1:]))]); job("talk.py", "FILM", i, blend=film, name="talk_film_" + i); shutil.rmtree(W); print("Now WATCH", os.path.join(T, i + ".mp4")); return 1 if bad else 0
 def render(ids, whole=False):
     N = clips(ids)
     for n in N.values():                                        # frames of an older version of the clip would be taken for finished ones
@@ -186,10 +212,10 @@ def c_export(a):
 def c_report(a):
     rows = []; rd = lambda p: json.load(open(p, encoding="utf-8")); c, l = P_("compare"), P_("library", "checks")
     for f in sorted(os.listdir(c)) if os.path.isdir(c) else []:
-        if not f.endswith(".json"): continue
+        if not f.endswith(".json") or f.startswith("_"): continue
         d = rd(os.path.join(c, f))
-        if f == "model_check.json": rows += [("model", k, v["ok"], v["text"]) for k, v in d.items()]
-        else: rows.append(("compare", f[:-5], d["ok"], f"outline gap {d['silhouette_mean']} on average, 90 % within {d['silhouette_p90']} units" + (f", profile within {d['profile']['max']}" if d.get("profile") else "")))
+        if f in ("model_check.json", "physics_check.json", "design_check.json"): rows += [(f.split("_")[0], k, v["ok"], v["text"]) for k, v in d.items()]
+        else: rows.append(("compare", f[:-5], d["ok"], f"left out: {d['left_out']}" if d.get("left_out", "").startswith("head view") else f"outline gap {d['silhouette_mean']} on average, 90 % within {d['silhouette_p90']} units" + (f", profile within {d['profile']['max']}" if d.get("profile") else "") + (f"; left out: {d['left_out']}" if d.get("left_out") else "")))
     for f in sorted(os.listdir(l)) if os.path.isdir(l) else []:
         if not f.endswith(".json"): continue
         d = rd(os.path.join(l, f))
@@ -197,10 +223,10 @@ def c_report(a):
         elif f.startswith("files_"): rows += [("file " + f.split("_")[1], k, v["ok"], "" if v["ok"] else json.dumps(v)) for k, v in d.items()]
         elif f.endswith("_frames.json"): rows.append(("reference frames", f[:-12], d["ok"], "; ".join(d["problems"]) or "all 12 frames follow the reference"))
     rows = list({r[:2]: r for r in rows}.values()); [print(f"{'PASS' if r[2] else 'FAIL'}  {r[0]:<17} {r[1]:<32} {r[3]}") for r in rows]; n = sum(not r[2] for r in rows); print(f"\n{len(rows) - n} passed, {n} failed. Numbers do not replace looking at the pictures."); return 1 if n else 0
-CMD = dict(check=c_check, poses=c_poses, unity=c_unity, new=c_new, figures=c_figures, measure=c_measure, model=c_model, compare=c_compare, rounds=c_rounds, grid=c_grid, build=c_build, library=c_library, storyboard=frames("DRAW"), lines=frames("LINES"), frames=frames("COMPARE"), animation=c_animation, render=c_render, export=c_export, report=c_report)
+CMD = dict(check=c_check, talk=c_talk, design=c_design, unique=c_unique, poses=c_poses, unity=c_unity, new=c_new, figures=c_figures, measure=c_measure, model=c_model, compare=c_compare, rounds=c_rounds, grid=c_grid, build=c_build, library=c_library, storyboard=frames("DRAW"), lines=frames("LINES"), frames=frames("COMPARE"), animation=c_animation, render=c_render, export=c_export, report=c_report)
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); p.add_argument("command", choices=CMD); p.add_argument("what", nargs="*"); p.add_argument("--project", default="."); p.add_argument("--jobs", type=int, default=max(1, min(4, (os.cpu_count() or 4)//2))); a = p.parse_args(); PROJECT = os.path.abspath(a.project); JOBS = a.jobs; t = time.time()
     try: rc = CMD[a.command](a)
     except Failed as e: print(f"\nFAILED: {e}"); sys.exit(1)
-    if a.command not in ("check", "new", "report", "rounds"): print(f"\nDone in {time.time() - t:.0f} s")
+    if a.command not in ("check", "new", "report", "rounds", "design", "unique"): print(f"\nDone in {time.time() - t:.0f} s")
     sys.exit(rc if isinstance(rc, int) else 0)

@@ -67,21 +67,28 @@ def detail(n, q, C, M, F, G, IC, IR, u):
         if la > .004 and lb < la*.5: words.append(f"{name[2:]}: only {lb/la*100:.0f} % of the drawn inner lines (folds, strands, seams are missing)")
         elif lb > .01 and lb > la*2.2: words.append(f"{name[2:]}: {lb/max(la, 1e-4):.1f} times as many inner lines as the drawing (too busy, or broken edges)")
     return dict(colour_gap=round(float(np.mean(gap)) if gap else 0., 3), notes=words)
+INSPIRED = ST.cfg("design.mode") == "inspired"; SHOULDER = 735
 out = {}
 for n in NAMES:
     if n not in V: raise SystemExit(f"! ERROR no view '{n}' in reference.views (there are: {', '.join(V)})")
     q = view(n); p = os.path.join(ST.PROJECT, q.get('image', R['image'])); SHEET.setdefault(p, None); SHEET[p] = P.load(p) if SHEET[p] is None else SHEET[p]; M = render(q, os.path.join(D, f"_{n}.png")); H, W = M.shape[:2]; C = P.crop(SHEET[p], *q['crop'], W, H); C[..., 3] = 1; z = q['zoom']; u = z*q['scale']
     OC, OR = P.outside(C[..., :3], bg), P.outside(M[..., :3], bg); EC, ER = P.edge(OC), P.edge(OR); IC, IR = P.lines(C, z) & ~P.dilate(EC, int(z*1.6)), P.lines(M, z) & ~P.dilate(ER, int(z*1.6))
+    if INSPIRED:                                                                # head and hair are meant to differ from the drawing: only what lies below the shoulders is measured
+        low = (q['ground'] - (q['crop'][1] + np.arange(H)/z))/q['scale'] < SHOULDER
+        if q.get('profile') or low.mean() < .3: P.save(np.concatenate([C[..., :3], M[..., :3]], 1), os.path.join(D, n + ".png")); e = dict(ok=True, silhouette_mean=0, silhouette_p90=0, silhouette_max=0, inner_lines_mean=None, colour_gap=0, differences=[], notes=[], left_out="head view: this character is inspired by the drawing, its head is its own"); out[n] = e; print("! SKIP", n, "-", e['left_out']); continue
+        EC, ER, IC, IR = [m_ & low[:, None] for m_ in (EC, ER, IC, IR)]
     L = np.ones((H, W, 3), np.float32); a_, b_ = P.dilate(EC, 2) | P.dilate(IC, 1), P.dilate(ER, 2) | P.dilate(IR, 1); L[a_] = [.92, .1, .1]; L[b_] = [.1, .35, .95]; L[a_ & P.dilate(b_, 1) | b_ & P.dilate(a_, 1)] = [0, 0, 0]
     N = np.ones((H, W, 3), np.float32); half = W//2; nc, nr = P.direction_colours(OC), P.direction_colours(OR); m = P.dilate(EC, 4); N[m] = nc[m]*.55 + .45; m = P.dilate(ER, 2); N[m] = nr[m]; bar = np.ones((H, 6, 3), np.float32)*.3
     P.save(np.concatenate([C[..., :3], bar, M[..., :3], bar, (C[..., :3] + M[..., :3])/2, bar, L, bar, N], 1), os.path.join(D, n + ".png"))
     # a silhouette in one picture may be an inner line in the other (between the legs, arm against skirt), so any line counts as its partner
     m = 2; g = gaps(EC[m:-m, m:-m], ER | IR)/u; g2 = gaps(ER[m:-m, m:-m], EC | IC)/u; t = {**ST.cfg('reference.tolerance'), **q.get('tolerance', {})}; mean = (g.mean() + g2.mean())/2; p90 = max(np.percentile(g, 90), np.percentile(g2, 90)); e = dict(silhouette_mean=round(float(mean), 2), silhouette_p90=round(float(p90), 2), silhouette_max=round(float(max(g.max(), g2.max())), 2), inner_lines_mean=round(float(gaps(IC, IR).mean()/u), 2) if IC.any() and IR.any() else None); words = []
     F, G = ~OC, ~OR; bands = 8
+    if INSPIRED: F, G = F & low[:, None], G & low[:, None]
     for b in range(bands):                                                      # where is the figure wider or narrower than the drawing
         y0, y1 = b*H//bands, (b + 1)*H//bands; both = F[y0:y1].any(1) & G[y0:y1].any(1); wc, wr = [np.mean([np.ptp(np.nonzero(r_)[0]) for r_ in M_[y0:y1][both]])/u if both.sum() > 8 else 0 for M_ in (F, G)]
         if max(wc, wr) > 3 and abs(wr - wc) > max(3.5, .05*wc): h = (q['ground'] - (q['crop'][1] + (y0 + y1)/2/z))/q['scale']; words.append(f"at height {h:.0f} the model is {abs(wr - wc):.0f} units {'wider' if wr > wc else 'narrower'} than the drawing")
     e.update(detail(n, q, C, M, F, G, IC, IR, u))
+    if INSPIRED: e['left_out'] = "everything above the shoulders (inspired design)"
     if q.get('profile'): e['profile'], w = profile(q, OC, OR); words += w
     e['ok'] = bool(mean <= t['silhouette_mean'] and p90 <= t['silhouette_p90'] and (not q.get('profile') or e['profile']['max'] <= t['profile_max'])); e['differences'] = words; out[n] = e; print("!", "PASS" if e['ok'] else "FAIL", n, json.dumps({k: v for k, v in e.items() if k not in ('differences', 'ok', 'notes')})); [print("!      -", w) for w in words]
 have = {("front" if abs(v['angle']) < 12 else "side" if 78 < abs(v['angle']) < 102 else "back" if abs(v['angle']) > 160 else "three-quarter") for v in V.values()}; miss = {"front", "side", "three-quarter"} - have
