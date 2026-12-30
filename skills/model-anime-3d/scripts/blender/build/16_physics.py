@@ -64,8 +64,12 @@ def capsule(name, A, B, ra, rb, bn):
     for h, r, e in prof: R.append((B if e else A) + T*h + (U*np.cos(th)[:, None] + W_*np.sin(th)[:, None])*r)
     V = np.concatenate(R + [[A - T*ra], [B + T*rb]]); F = grid_faces(10, 20, True) + [((j+1) % 20, j, 200) for j in range(20)] + [(180+j, 180+(j+1) % 20, 201) for j in range(20)]
     ob = new_object(name, V, F, "Char_Physics", m_sim, uv=np.zeros((len(V), 2))); bone_parent(ob, bn); c = ob.modifiers.new("Collision", 'COLLISION'); ob.collision.thickness_outer = .006; ob.collision.cloth_friction = 2; ob.collision.damping = .4; ob.hide_render = True; ob.display_type = 'WIRE'; return ob
+def leg_k(z):
+    """legs wider than the standard ones need wider colliders; thicker than that crumples the skirt"""
+    r = [max(np.interp(z, *np.array(sorted((q[0], q[k]) for q in L), float).T) for k in (3, 4)) for L in (cfg('body.leg_rows'), ST.BASE['body']['leg_rows'])]; return max(1., r[0]/r[1])
 for sd, sg in (("L", 1), ("R", -1)):
-    M = np.array((sg, 1, 1)); capsule("COL_Thigh_"+sd, np.array((33,0,500))*M, KNEE*M, 35, 30, "thigh."+sd); capsule("COL_Shin_"+sd, KNEE*M, np.array((29,-18,170))*M, 30, 28, "shin."+sd)
+    M = np.array((sg, 1, 1)); k0, k1, k2 = leg_k(490), leg_k(KNEE[2]), leg_k(170); capsule("COL_Thigh_"+sd, np.array((33,0,500))*M, KNEE*M, 35*k0, 30*k1, "thigh."+sd); capsule("COL_Shin_"+sd, KNEE*M, np.array((29,-18,170))*M, 30*k1, 28*k2, "shin."+sd)
+if HJ[3] < -14: capsule("COL_Chest", (0,-6,690), (0,-8,728), 40, 34, "upper_chest")                    # hair that reaches the shoulders also meets chest and back
 capsule("COL_Hips", (-24,-6,545), (24,-6,545), 38, 38, "hips"); capsule("COL_Neck", (0,-5,755), (0,-5,CHIN+4), 20, 19, "neck"); capsule("COL_Shoulders", (-52,-8,737), (52,-8,737), 13, 13, "upper_chest")
 # ---- bones follow the simulation ----
 for src in SIMS:
@@ -73,5 +77,10 @@ for src in SIMS:
         if g.name == "Pin": continue
         c = PB[g.name].constraints.new('DAMPED_TRACK'); c.name = "Physics"; c.target = src; c.subtarget = g.name; c.track_axis = "TRACK_Y"; add_driver(c, "influence", "Physics", "v*.3" if g.name.startswith("bow") else f"v*{.6 + .2*SOFT['clothes']:.2f}" if g.name.startswith(("hem", "cuff")) else None)       # the bow rides on the skirt and swings a little on top
 def set_cache(a, b):
-    for o in SIMS: pc = o.modifiers["Cloth"].point_cache; pc.frame_start = a; pc.frame_end = b
+    """a new movement never starts on the stored frames of the one before"""
+    for o in SIMS:
+        pc = o.modifiers["Cloth"].point_cache
+        if pc.is_baked:
+            with bpy.context.temp_override(scene=scene, active_object=o, object=o, point_cache=pc): bpy.ops.ptcache.free_bake()
+        pc.frame_start = a - 1; pc.frame_end = b; pc.frame_start = a; o.update_tag()
 

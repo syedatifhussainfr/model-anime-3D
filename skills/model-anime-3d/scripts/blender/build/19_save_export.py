@@ -1,20 +1,37 @@
 CHAR = [o for c in ("Char_Body", "Char_Face", "Char_Hair", "Char_Clothing", "Char_Accessories") for o in COL[c].objects]
 print("! objects", len(CHAR), "bones", len(RIG.data.bones))
 
+import soft_clip
+_sh = [(m, m.show_viewport) for o in bpy.data.objects for m in o.modifiers]; soft_clip.flat(); RIG.data.pose_position = 'REST'; RIG.update_tag(); bpy.context.view_layer.update(); SOFT = soft_clip.Soft([q["name"] for q in cfg('shells')]).rest(); RIG.data.pose_position = 'POSE'; RIG.update_tag(); CUT = {}
+FINE = {}
+def solver(q):
+    for o in SIMS: c = o.modifiers["Cloth"]; c.settings.quality = q; c.collision_settings.collision_quality = q//2
 def run_action(name, frames):
-    """step the simulation and sample every bone + face control"""
-    use_action(name); out = []
-    for f in range(1 - PRE - 30, frames[-1] + 1):
-        scene.frame_set(f)
-        if f >= frames[0]:
+    """step the simulation and sample every bone + face control; if hair or skirt cut into the body, again with another solver precision (cloth that caught on a leg once rarely does it twice), and the best run counts"""
+    best = None
+    TRY = (8, 16, 12, 22, 10)
+    for q in TRY:
+        solver(q); use_action(name); out = []; cut = {}
+        for f in range(1 - PRE - 30, frames[-1] + 1):
+            scene.frame_set(f)
+            if f < frames[0]: continue
+            if f % 2 == 0 or frames[-1] < 60:
+                for k_, v_ in SOFT.depth().items():
+                    if v_ > cut.get(k_, (0, 0))[0]: cut[k_] = (v_, f)
             ev = RIG.evaluated_get(bpy.context.evaluated_depsgraph_get()); M = {}
             for b in ev.pose.bones:
                 if b.bone.use_deform or b.name == "root": M[b.name] = ev.convert_space(pose_bone=b, matrix=b.matrix, from_space='POSE', to_space='LOCAL').copy()
             out.append((f, M, {k: float(ev[k]) for k in FACE_PROPS}))
-    return out
+        w = max([v[0] for v in cut.values()] or [0])
+        if best is None or w < best[0]: best = (w, out, cut, q)
+        if w <= soft_clip.LIMIT: break
+        print(f"! {name}: hair or skirt {w} mm inside the body, {'once more with another precision' if q != TRY[-1] else 'the best run is kept'}")
+    CUT[name], FINE[name] = best[2], best[3]; return best[1]
 BAKED = {n: run_action(n, list(range(RANGES[n][0], RANGES[n][1] + 1))) for n in CLIPS}
+os.makedirs(os.path.join(ST.PROJECT, "compare"), exist_ok=True); json.dump({n: CUT.get(n, {}) for n in CLIPS}, open(os.path.join(ST.PROJECT, "compare", "_soft_clips.json"), "w"))      # read by check_physics.py
+for m_, v_ in _sh: m_.show_viewport = v_
 # --- store the main simulation in the .blend so it plays back instantly ---
-use_action(MAIN_CLIP); scene.frame_set(scene.frame_start)
+solver(FINE.get(MAIN_CLIP, 8)); use_action(MAIN_CLIP); scene.frame_set(scene.frame_start)
 for o in SIMS:
     pc = o.modifiers["Cloth"].point_cache; pc.use_disk_cache = False
     with bpy.context.temp_override(scene=scene, active_object=o, object=o, point_cache=pc): bpy.ops.ptcache.bake(bake=True)

@@ -105,6 +105,8 @@
  "unity": {"faces": {"default": 3000, "Char_Head": 26000, "Char_Hair_Volume": 13000, "Char_Hair_Locks": 40000, "Char_Hair_InnerVolume": 1500, "Char_Chin_Outline": 2400, "Char_Shoes": 6000, "Char_Trousers": 5500, "Char_Hoodie": 6500, "Char_Hood": 3500}, "most_triangles": 220000},
  "physics": { "soft": {"hair": 0, "clothes": 0},"clothes": true, "clips": ["Idle", "Walk", "Showcase"], "texture_maps": true},
  "shells": [],
+ "design": {"mode": "own", "inspired_by": "", "seed": 0, "fringe": ""},
+ "expressions": {},
  "reference": {
   "image": "reference/sheet.png",
   "background": "#EEEEEE",

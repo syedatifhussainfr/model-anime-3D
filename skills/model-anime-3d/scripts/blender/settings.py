@@ -4,7 +4,7 @@ import colorsys, json, os
 HERE = os.path.dirname(os.path.abspath(__file__)); SKILL = os.path.dirname(os.path.dirname(HERE))
 PROJECT = os.path.abspath(os.environ.get("CHAR_PROJECT") or os.getcwd())
 FILE = os.environ.get("CHAR_SETTINGS") or os.path.join(PROJECT, "character.json")
-FREE = ("reference.views", "hair.from_drawing", "shells", "notes")                      # free-form parts: not checked against base.json
+FREE = ("reference.views", "hair.from_drawing", "shells", "notes", "expressions")                      # free-form parts: not checked against base.json
 def load(p):
     with open(p, encoding="utf-8") as f: return json.load(f)
 def merge(a, b, path=""):

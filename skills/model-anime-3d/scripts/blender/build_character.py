@@ -1,7 +1,7 @@
 """Builds the character described by <project>/character.json.
 Normally started by run.py:  python run.py build --project <folder>
 CHAR_STAGE=model stops after the model (fast, for comparing); without it the clips are simulated and .blend, .glb and .fbx are written."""
-import bpy, bmesh, math, os, sys, random
+import bpy, bmesh, json, math, os, sys, random
 import numpy as np
 from mathutils import Vector, Matrix, Quaternion
 from mathutils.bvhtree import BVHTree

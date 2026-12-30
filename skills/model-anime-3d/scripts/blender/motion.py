@@ -6,10 +6,13 @@ import bpy, glob, json, math, os, sys
 import numpy as np
 from mathutils import Vector, Quaternion, Matrix
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
-import settings as ST
+import settings as ST, softbody
 SC = ST.cfg('height_m')/1.6014; UN = .0017                      # everything here is calculated at the default size; SC turns it into the real size
 LIB = ST.LIB; MASTER = os.path.join(LIB, "Animation_Master.blend"); FRAMES = list(range(1, 24)); KEYF = list(range(1, 24, 2))
 _d = ST.load(os.path.join(ST.SKILL, "settings", "animations.json")); HANDS = _d["hands"]; CLIPS = {c["id"]: c for c in _d["clips"]}; BUILTIN = list(CLIPS)
+for _k, _v in ST.cfg("expressions").items():                    # the character's own way to smile, laugh, worry ... replaces the standard face of that clip
+    if _k not in CLIPS or CLIPS[_k]["kind"] != "expression": raise SystemExit(f"! ERROR character.json: expressions.{_k} is not an expression clip. There are: {', '.join(k for k in CLIPS if CLIPS[k]['kind'] == 'expression')}")
+    CLIPS[_k]["face"] = dict(_v)
 def fail(c, t): raise SystemExit(f"! ERROR animation {c.get('id', '?')}: {t}")
 def check(c):
     """refuse a clip with a clear message instead of making a broken animation"""
@@ -99,26 +102,7 @@ def _sole_lift(s, sd, deg):
     """how far a tilted foot has to go up so that neither toe nor heel sinks into the floor"""
     if not hasattr(s, "sole"): s.sole = s.verts(["Char_Shoes"])
     V = s.sole[(s.sole[:, 0] > 0) == (sd == "L")]; d = V - np.array(s.h["foot."+sd]); a = rad(deg); z = d[:, 1]*math.sin(a) + d[:, 2]*math.cos(a); return max(0., float(d[:, 2].min() - z.min()))
-def _skirt_push(s, LOC, TT):
-    """a thigh that swings out carries the skirt with it: angle of each skirt chain, spread to its neighbours and softened over time"""
-    cols = sorted({b[:8] for b in s.names if b.startswith("skirt_")}); out = {f: {} for f in FRAMES}
-    if not cols: return out
-    P = {c: [np.array(s.h[f"{c}_{k}"]) for k in range(1, 5)] + [np.array(s.t[f"{c}_4"])] for c in cols}; az = {c: math.atan2(P[c][-1][0], -P[c][-1][1]) for c in cols}; need = np.zeros((23, len(cols)))
-    for f in FRAMES:
-        Rh, ph = TT[f]["hips"]
-        for sd in "LR":
-            hip = ph + Rh @ (s.h["thigh."+sd] - s.h["hips"]); ank = s.h["foot."+sd] + LOC["feet"]["ik_foot."+sd][f]; l1, l2 = (s.t["thigh."+sd] - s.h["thigh."+sd]).length, (s.t["shin."+sd] - s.h["shin."+sd]).length; d = ank - hip; D = min(d.length, (l1 + l2)*.9999); u = d.normalized(); x = (l1*l1 - l2*l2 + D*D)/(2*D); fw = Vector((0, -1, 0)); fw = (fw - u*fw.dot(u)).normalized(); knee = hip + u*x + fw*math.sqrt(max(0, l1*l1 - x*x))
-            for t, r in ((.55, .058), (.75, .054), (.9, .052), (1., .050), (1.12, .048)):
-                q = hip.lerp(knee, t) if t <= 1 else knee.lerp(ank, t - 1); q = np.array(q - ph + s.h["hips"])          # leg against the skirt in the space of the hips
-                for j, c in enumerate(cols):
-                    n = np.array((math.sin(az[c]), -math.cos(az[c]), 0)); side = abs(q @ np.array((n[1], -n[0], 0)) - P[c][-1] @ np.array((n[1], -n[0], 0))); reach = q @ n + math.sqrt(max(0, r*r - min(side, r)**2)) if side < r + .03 else -1
-                    z = [p[2] for p in P[c]][::-1]; rr = [p @ n for p in P[c]][::-1]; zz = max(q[2], z[0]); gap = reach + .012 - np.interp(zz, z, rr)
-                    if gap > 0 and q[2] > z[0] - .06: need[f-1, j] = max(need[f-1, j], math.degrees(math.atan2(gap, max(.06, P[c][0][2] - zz))))
-    need = np.minimum(need, 50); wide = np.maximum.reduce([need] + [np.roll(need, k, 1)*w for k, w in ((1, .8), (-1, .8), (2, .45), (-2, .45))]); soft = np.maximum(wide, .5*wide + .25*np.roll(wide, 1, 0) + .25*np.roll(wide, -1, 0)); soft[22] = soft[0] = np.maximum(soft[0], soft[22])
-    for f in FRAMES:
-        for j, c in enumerate(cols): n = Vector((math.sin(az[c]), -math.cos(az[c]), 0)); out[f][c + "_1"] = Quaternion(Vector((0, 0, -1)).cross(n), rad(float(soft[f-1, j])))
-    return out
-Rig.sole_lift, Rig.skirt_push = _sole_lift, _skirt_push
+Rig.sole_lift = _sole_lift
 def frame3(d, a): d = d.normalized(); a = (a - d*a.dot(d)).normalized(); return Matrix((d, a, d.cross(a))).transposed()
 def direction(ang, pitch, sg): a, p = rad(ang), rad(pitch); return Vector((sg*math.sin(a)*math.cos(p), -math.sin(p), -math.cos(a)*math.cos(p)))
 class Solver:
@@ -206,6 +190,18 @@ def finger_points(rig, sd, q):
 def room(i, sd):
     """extra air (metres) that the movement check asked for: library/arm_room.json, written by run.py library"""
     p = os.path.join(ST.LIB, "arm_room.json"); return json.load(open(p, encoding="utf-8")).get(i, {}).get(sd, 0)/1000/SC if os.path.exists(p) else 0
+def calm(Q, bones, loop, frames=KEYF, limit=11.):
+    """takes the snap out of single key poses: a key that lies far beside the middle of its neighbours moves towards it, all others stay as planned"""
+    for b in bones:
+        K_ = [Q[f][b].copy() for f in frames]; n = len(K_)
+        for _ in range(40):
+            again = False
+            for k in range(0 if loop else 1, n - 1):
+                a, c = K_[k-1 if k else n - 2], K_[k+1]; c = -c if a.dot(c) < 0 else c; m = a.slerp(c, .5); d = m.rotation_difference(K_[k]).angle; d = math.degrees(min(d, 2*math.pi - d))
+                if d > limit: q = K_[k]; m = -m if q.dot(m) < 0 else m; K_[k] = q.slerp(m, min(.5, 1 - limit/d + .05)); again = True
+            if loop: K_[-1] = K_[0].copy()
+            if not again: break
+        for f, q in zip(frames, K_): Q[f][b] = q
 def solve_sequence(rig, i):
     a = A[i]; poses = MOTION[i]["poses"]; LB, LOC, TT = {}, {}, {}
     for f in FRAMES: LB[f], LOC[f], TT[f] = pose_body(rig, i, f)
@@ -240,18 +236,11 @@ def solve_sequence(rig, i):
             if CLIPS[i]["kind"] == "custom" and not a["hand"]:           # own clips may change the hand shape from pose to pose
                 nm = [poses[g-1]["left" if sd == "L" else "right"][3] for g in ((f, f) if f % 2 else (f - 1, f + 1))]; fr, fp, u = finger_quats(HANDS[nm[0]], S.sg), finger_quats(HANDS[nm[1]], S.sg), .5
             for n in fr: Q[f][f"{n}.{sd}"] = fr[n].slerp(fp[n], u)
+    calm(Q, [b for b in Q[1] if b.split("_")[0].split(".")[0] in ("upper", "forearm", "hand", "thumb", "index", "middle", "ring", "pinky") and b != "upper_chest"], CLIPS[i].get("loop", True), *((FRAMES, 5.) if CLIPS[i]["steps"] else ()))
     for f in FRAMES: Q[f]["shin.L"] = Q[f]["shin.R"] = q_(X, 15)      # tells the leg IK to bend the knees forward
     if CLIPS[i]["steps"]:                                          # feet [forward, up, outward, toe angle] move the ground controls; the knee controls follow
         for f in FRAMES:
             for sd, sg in (("L", 1), ("R", -1)): ft = poses[f-1]["foot"+sd]; v = Vector((sg*ft[2]*UN, -ft[0]*UN, ft[1]*UN + rig.sole_lift(sd, ft[3]))); LOC.setdefault("feet", {}).setdefault("ik_foot."+sd, {})[f] = v; LOC["feet"].setdefault("ik_knee."+sd, {})[f] = v*.6; Q[f]["ik_foot."+sd] = q_(X, ft[3])
-        push = rig.skirt_push(LOC, TT)
-    # hair and skirt follow a moment later
-    H = {f: np.array(TT[f]["head"][0].to_euler('XYZ')) for f in FRAMES}; hx = {f: np.array((LOC[f].x, LOC[f].z)) for f in FRAMES}; g = lambda D, f: D[int(np.clip(f, 1, 23))]
-    for f in FRAMES:
-        lag = (g(H, f-1) + g(H, f-2) + g(H, f-3))/3 - H[f]; hang = -.22*H[f]; s = np.degrees(lag*.85 + hang); s = np.clip(s, -6, 6); end = 0 if f in (1, 23) else 1
-        for b in rig.names:
-            if b.startswith(("hair_", "bang_")): k = {"1": .22, "2": .36, "3": .42}[b[-1]]*(.55 if b.startswith("bang") else 1); Q[f][b] = q_(X, s[0]*k*end) @ q_(Y, s[1]*k*end) @ q_(Z, s[2]*k*.6*end)
-            elif b.startswith("skirt_"): v = (g(hx, f-1) + g(hx, f-2))/2 - hx[f]; k = {"1": .15, "2": .3, "3": .3, "4": .25}[b[-1]]; Q[f][b] = q_(Y, float(np.clip(-v[0]*900, -4, 4))*k*end) @ (push[f][b] if CLIPS[i]["steps"] and b in push[f] else Quaternion())
     return Q, LOC, rep
 # ---------------------------------------------------------------- Actions
 from bpy_extras import anim_utils
@@ -301,6 +290,11 @@ is_finger = lambda b: b.split("_")[0] in ("thumb", "index", "middle", "ring", "p
 def all_props(rig): return [k for k in rig.ob.keys() if isinstance(rig.ob[k], float) and k not in ("Physics", "Leg_IK", "Arm_IK", "Speech_Active")]
 def layer(p): return "EYES" if p.startswith(("Blink", "Look")) else "VISEMES" if p.startswith("Vis_") else "FACE"
 def neutral(props): return {p: [(1, 0.), (23, 0.)] for p in props}
+def swing(rig, name, loop=True, frames=FRAMES):
+    """hair and skirt react to the movement of a finished action -> their curves, a key on every frame"""
+    use(name); S, gap = softbody.solve(rig.ob, list(frames), loop)
+    if gap > 1: print(f"! NOTE {name}: hair or skirt needed {gap:.1f} mm of help to close the loop")
+    return rot_curves(rig, S, frames=list(frames))
 def build(ids=None):
     """every reusable layer plus the complete 23 frame demonstrations"""
     rig = Rig(); ob = rig.ob; props = all_props(rig); FP, VP, EP = [[p for p in props if layer(p) == l] for l in ("FACE", "VISEMES", "EYES")]; report = {}
@@ -308,8 +302,8 @@ def build(ids=None):
     if bad: raise SystemExit(f"! ERROR unknown face control {sorted(bad)}. Known: {', '.join(props)}")
     for b in ob.pose.bones: b.rotation_mode = 'QUATERNION'
     for i in ids or list(NAMES):
-        Q, LOC, rep = solve_sequence(rig, i); report[i] = rep; C = rot_curves(rig, Q, LOC); C[('["Leg_IK"]', 0, "IK")] = [(1, 1.), (23, 1.)]; C[('["Physics"]', 0, "IK")] = [(1, 0.), (23, 0.)]; n = full(i); note = MOTION[i]["body"]
-        write_action("BODY_"+n, ob, C, asset=f"Body gesture: {note}")
+        Q, LOC, rep = solve_sequence(rig, i); report[i] = rep; C = rot_curves(rig, Q, LOC, frames=FRAMES if CLIPS[i]["steps"] else KEYF); C[('["Leg_IK"]', 0, "IK")] = [(1, 1.), (23, 1.)]; C[('["Physics"]', 0, "IK")] = [(1, 0.), (23, 0.)]; n = full(i); note = MOTION[i]["body"]
+        write_action("BODY_"+n, ob, C, asset=f"Body gesture: {note}"); C.update(swing(rig, "BODY_"+n, CLIPS[i].get("loop", True))); write_action("BODY_"+n, ob, C, asset=f"Body gesture: {note}")
         F, V, E = face_curves(i); allp = {**neutral(props), **F, **V, **E}
         write_action("FULL_"+n, ob, {**C, **{k: v for l in ("FACE", "VISEMES", "EYES") for k, v in prop_curves({p: kv for p, kv in allp.items() if layer(p) == l}, l).items()}}, asset=f"Complete demonstration: {note}")
         hold = lambda d, P: {**neutral(P), **{p: [(1, float(v)), (23, float(v))] for p, v in d.items()}}

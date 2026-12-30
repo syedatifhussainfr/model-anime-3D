@@ -1,13 +1,24 @@
 """Frame by frame check of the movement: clipping, feet, legs, knees, loop. Mesh-against-mesh clipping check of every frame: hands and forearm sleeves against clothes, head, hair and the other arm. Depths in millimetres.
 blender -b master.blend --python clip_check.py -- E01,E02 out.json"""
-import bpy, sys, json, os, numpy as np
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import motion as M
+import bpy, sys, json, math, os, numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import motion as M, soft_clip
 from mathutils import Vector; from mathutils.bvhtree import BVHTree
 a = sys.argv[sys.argv.index("--")+1:]; ids = a[0].split(","); sc = bpy.context.scene; D = bpy.data.objects; LIMIT = 3.          # mm; less is hidden by the ink outline
-if "BODY_"+M.full(ids[0]) not in bpy.data.actions: M.build(ids)
+for i_ in ids:                                                   # a talking scene (talk.py) is one long action that is not part of the library
+    if i_ not in M.CLIPS: x_ = next(q for q in bpy.data.actions if q.name.startswith(f"FULL_{i_}_")); M.CLIPS[i_] = dict(name=x_.name[len(i_) + 6:], steps=bool(x_["steps"]), loop=False, kind="talk")
+if "FULL_"+M.full(ids[0]) not in bpy.data.actions: M.build(ids)
 for o in D:
     for m in o.modifiers:
         if m.type in ('SOLIDIFY', 'SUBSURF', 'CLOTH'): m.show_viewport = False
+RG = D["Char_Armature"]; RG.data.pose_position = 'REST'; RG.update_tag(); bpy.context.view_layer.update(); SOFT = soft_clip.Soft([q["name"] for q in M.ST.cfg("shells")]).rest(); RG.data.pose_position = 'POSE'; RG.update_tag()
+JOLT = 9.                                                       # degrees a joint may lie beside the middle of the frames before and after it
+def jolt(Q):
+    """a joint that jumps for one frame: {bone: rotations} -> (degrees, bone, frame).  A quick but smooth gesture stays far below the limit"""
+    w = (0., "", 0)
+    for b, q in Q.items():
+        q = np.array(q); q = q*np.where(np.cumprod(np.concatenate([[1], np.where((q[1:]*q[:-1]).sum(1) < 0, -1, 1)])) < 0, -1, 1)[:, None]; m = q[:-2] + q[2:]; m /= np.linalg.norm(m, axis=1)[:, None]; a = np.degrees(2*np.arccos(np.clip(np.abs((m*q[1:-1]).sum(1)), 0, 1)))
+        if len(a) and a.max() > w[0]: w = (round(float(a.max()), 1), b, int(a.argmax()) + 2)
+    return w
 def groups(o, test):
     g = {i.index for i in o.vertex_groups if test(i.name)}; return np.array([sum(e.weight for e in v.groups if e.group in g) > .6 for v in o.data.vertices])
 hand = lambda s: (lambda n: n.endswith("."+s) and n.split("_")[0].split(".")[0] in ("hand", "thumb", "index", "middle", "ring", "pinky")); arm = lambda s: (lambda n: n in ("forearm."+s,))
@@ -55,9 +66,13 @@ def skirt_and_floor(dg, c):
     return round(w, 1), round(low, 1)
 out = {}; foot = {}; gap = {}; knee = {}
 for i in ids:
-    M.use("FULL_"+M.full(i)); worst = {}; cross = 0; knees = (0, 0); floor = (0, 0)
-    for f in range(1, 24):
+    M.use("FULL_"+M.full(i)); worst = {}; cross = 0; knees = (0, 0); floor = (0, 0); soft = {}; turn = {}; LAST = int(bpy.data.actions["FULL_"+M.full(i)].frame_end); FIRST = 1
+    if len(a) > 2: FIRST, LAST = map(int, a[2].split("-"))           # a long scene is checked in pieces at the same time
+    for f in range(FIRST, LAST + 1):
         sc.frame_set(f); dg = bpy.context.evaluated_depsgraph_get(); c = {o.name: co(o, dg) for o in [B, S, C] + [D[n] for n in T]}; t = {n: tree(D[n], c[n]) for n in T}; pt = {k: c[o.name][m] for k, (o, m) in mk.items()}; tt = {k: tree(o, c[o.name], m) for k, (o, m) in mk.items()}
+        for k_, v_ in SOFT.depth().items():
+            if v_ > soft.get(k_, (0, 0))[0]: soft[k_] = (v_, f)
+        for b_ in RG.evaluated_get(dg).pose.bones: turn.setdefault(b_.name, []).append(((b_.parent.matrix.inverted() @ b_.matrix) if b_.parent else b_.matrix).to_quaternion()[:])
         sk_, fl_ = skirt_and_floor(dg, c); knees = max(knees, (sk_, f)); floor = min(floor, (fl_, f)); g, x, sg_ = legs(dg); gap[i] = min(gap.get(i, 9), g); shoe[i] = min(shoe.get(i, 9), sg_); cross = max(cross, x)
         e_ = D["Char_Armature"].evaluated_get(dg).pose.bones; knee[i] = max(knee.get(i, -9), max(e_["shin."+s].matrix.translation.y - .5*(e_["thigh."+s].matrix.translation.y + e_["foot."+s].matrix.translation.y) for s in "LR"))
         def hit(k, n, d):                               # deepest point and its frame
@@ -69,6 +84,10 @@ for i in ids:
             hit("sleeve"+s, "sleeve"+r, depth(pt["sleeve"+s], tt["sleeve"+r], tt["sleeve"+s]))
         hit("handR", "handL", depth(pt["handR"], tt["handL"], tt["handR"])); e = D["Char_Armature"].evaluated_get(dg); q = np.array([e.pose.bones[b].matrix.translation[:] for b in ("foot.L", "foot.R", "toe.L", "toe.R")]); foot.setdefault(i, []).append(q)
     F = np.array(foot[i]); steps = M.CLIPS[i]["steps"]; loop = float(np.abs(F[0] - F[-1]).max()*1000); r = dict(clip={k: v for k, v in sorted(worst.items(), key=lambda x: -x[1][0]) if v[0] >= LIMIT}, foot_slide_mm=None if steps else round(float(np.abs(F - F[0]).max()*1000), 2), foot_loop_mm=round(loop, 2), leg_gap_mm=round(float(gap[i])*1000, 1), shoe_gap_mm=round(float(shoe[i])*1000, 1), leg_cross=cross, leg_through_skirt_mm=knees[0], lowest_shoe_mm=floor[0], knee_back_mm=round(float(knee[i])*1000, 1)); bad = []
+    r["soft_mm"] = {k: v for k, v in soft.items() if v[0] > soft_clip.LIMIT}; r["jolt_deg"] = jolt(turn)
+    r["jolt_deg"] = (r["jolt_deg"][0], r["jolt_deg"][1], r["jolt_deg"][2] + FIRST - 1)
+    if r["soft_mm"]: bad.append("hair or skirt cut into the body: " + ", ".join(f"{k} {v[0]} mm at frame {v[1]}" for k, v in r["soft_mm"].items()))
+    if r["jolt_deg"][0] > JOLT: bad.append(f"{r['jolt_deg'][1]} jumps {r['jolt_deg'][0]} degrees at frame {r['jolt_deg'][2]}")
     if r["clip"]: bad.append("surfaces cross: " + ", ".join(f"{k} {v[0]} mm at frame {v[1]}" for k, v in r["clip"].items()))
     if not steps and r["foot_slide_mm"] > .5: bad.append(f"the feet slide {r['foot_slide_mm']} mm")
     if loop > 1.5 and M.CLIPS[i].get("loop", True): bad.append("the feet do not return to the first frame")
@@ -77,5 +96,5 @@ for i in ids:
     if r["knee_back_mm"] > 2: bad.append("a knee bends backwards")
     if knees[0] > LIMIT: bad.append(f"a leg or hip cuts through the skirt at frame {knees[1]}")
     if floor[0] < -LIMIT: bad.append(f"a shoe sinks {-floor[0]} mm into the floor at frame {floor[1]}")
-    r["ok"] = not bad; r["problems"] = bad; out[i] = r; print("!", "PASS" if r["ok"] else "FAIL", M.full(i), "; ".join(bad) or f"leg gap {r['leg_gap_mm']} mm, shoes {r['shoe_gap_mm']} mm, {'feet move as planned' if steps else 'feet still'}, nothing crosses")
+    r["ok"] = not bad; r["problems"] = bad; out[i] = r; print("!", "PASS" if r["ok"] else "FAIL", M.full(i), "; ".join(bad) or f"leg gap {r['leg_gap_mm']} mm, shoes {r['shoe_gap_mm']} mm, {'feet move as planned' if steps else 'feet still'}, largest jolt {r['jolt_deg'][0]} degrees, nothing crosses")
 if len(a) > 1: os.makedirs(os.path.dirname(os.path.abspath(a[1])), exist_ok=True); json.dump(out, open(a[1], "w"), indent=1)

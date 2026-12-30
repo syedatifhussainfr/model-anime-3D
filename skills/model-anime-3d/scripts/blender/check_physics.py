@@ -7,6 +7,7 @@ from mathutils.bvhtree import BVHTree
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import settings as ST
 O = bpy.data.objects; rig = O["Char_Armature"]; sc = bpy.context.scene; out = {}
+STORED = {o.name: (m.point_cache.is_baked and not m.point_cache.is_outdated, m.point_cache.frame_start, m.point_cache.frame_end) for o in O for m in o.modifiers if m.type == 'CLOTH'}        # read before this test touches anything
 def note(n, ok, t): out[n] = dict(ok=bool(ok), text=t); print("!", "PASS" if ok else "FAIL", n, "-", t)
 for o in O:
     for m in o.modifiers:
@@ -32,6 +33,10 @@ bad = [k for p in P for k in p if not np.isfinite(p[k]).all()]
 note("simulation is stable", not bad and max(move.values()) < 400, "no invalid positions" if not bad else str(set(bad)))
 note("every part moves", min(move.values()) > 2, "largest swing: " + fmt(move))
 if a and a.name == "Physics_Test": note("comes to rest", max(still.values()) < 3, "movement in the last 5 frames: " + fmt(still)); note("keeps the modelled shape at rest", max(sag.values()) < 15, "difference from the model: " + fmt(sag))
+C = os.path.join(ST.PROJECT, "compare", "_soft_clips.json"); clips = json.load(open(C)) if os.path.exists(C) else {}
+import soft_clip
+for n, w in clips.items(): b_ = {k: v for k, v in w.items() if v[0] > soft_clip.LIMIT}; note(f"hair and skirt outside the body, {n}", not b_, "; ".join(f"{k} {v[0]} mm at frame {v[1]}" for k, v in b_.items()) or f"deepest {max([v[0] for v in w.values()] or [0]):.1f} mm, allowed {soft_clip.LIMIT:.0f}")
+if a: old = [n for n, (ok, s0, s1) in STORED.items() if not ok or s0 > f0 or s1 < f1]; note("stored simulation is complete", bool(STORED) and not old, f"{len(STORED)} simulations stored for every frame of {a.name}" if not old else f"missing or older than the movement: {', '.join(old)}")
 if "Char_Trousers" in O and "cuff" in CH:
     g = {i.index: (1 if i.name.endswith(".L") else -1) for i in O["Char_Trousers"].vertex_groups if i.name.startswith(("shin.", "cuff_"))}; worst = 0; gone = 0; wf = 0
     for f in range(1, f1 + 1, 3):
