@@ -12,9 +12,9 @@ def run_action(name, frames):
                 if b.bone.use_deform or b.name == "root": M[b.name] = ev.convert_space(pose_bone=b, matrix=b.matrix, from_space='POSE', to_space='LOCAL').copy()
             out.append((f, M, {k: float(ev[k]) for k in FACE_PROPS}))
     return out
-BAKED = {n: run_action(n, list(range(RANGES[n][0], RANGES[n][1] + 1))) for n in ("Idle", "Walk", "Showcase")}
-# --- store the Showcase simulation in the .blend so it plays back instantly ---
-use_action("Showcase"); scene.frame_set(scene.frame_start)
+BAKED = {n: run_action(n, list(range(RANGES[n][0], RANGES[n][1] + 1))) for n in CLIPS}
+# --- store the main simulation in the .blend so it plays back instantly ---
+use_action(MAIN_CLIP); scene.frame_set(scene.frame_start)
 for o in SIMS:
     pc = o.modifiers["Cloth"].point_cache; pc.use_disk_cache = False
     with bpy.context.temp_override(scene=scene, active_object=o, object=o, point_cache=pc): bpy.ops.ptcache.bake(bake=True)
@@ -46,6 +46,7 @@ def coords(me): a = np.empty(len(me.vertices)*3, np.float32); me.vertices.foreac
 def make_export(outline):
     objs = []
     for o in CHAR:
+        if not outline and o.name == "Char_Chin_Outline": continue          # part of the ink outline
         arm_mod = o.modifiers.get("Armature"); arm_mod.show_viewport = False; ol = o.modifiers.get("Anime_Outline")
         if ol: ol.show_viewport = outline
         ks = o.data.shape_keys; bpy.context.view_layer.update(); me = eval_mesh(o); base = coords(me); D = []
@@ -104,7 +105,7 @@ def select(objs):
     bpy.context.view_layer.objects.active = ERIG
 stats = lambda objs: sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in objs)
 E1 = make_export(True); face_anim(E1); select(E1); scene.frame_set(1); print("! GLB triangles (with outline hull)", stats(E1))
-bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, "Character.glb"), export_format='GLB', use_selection=True, export_apply=False, export_animations=True, export_animation_mode='NLA_TRACKS', export_def_bones=False, export_morph=True, export_morph_normal=False, export_morph_animation=True, export_skins=True, export_image_format='AUTO', export_yup=True, export_optimize_animation_size=True, export_extras=False)
+bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, "Character.glb"), export_format='GLB', use_selection=True, export_apply=False, export_animations=bool(CLIPS), export_animation_mode='NLA_TRACKS', export_def_bones=False, export_morph=True, export_morph_normal=False, export_morph_animation=True, export_skins=True, export_image_format='AUTO', export_yup=True, export_optimize_animation_size=True, export_extras=False)
 print("! GLB done")
 for o in E1: bpy.data.objects.remove(o)
 E2 = make_export(False); 
@@ -112,6 +113,7 @@ for o in E2: o.name = o.name[:-2] + "_mesh"
 # the FBX exporter bakes one clip per armature strip; feed the matching face values in while it steps through the frames
 FACE_KB = [kb for o in E2 if o.data.shape_keys for kb in o.data.shape_keys.key_blocks[1:]]
 def face_feed(sc, dg=None):
+    if not ERIG.animation_data: return
     st = next((t.strips[0] for t in ERIG.animation_data.nla_tracks if not t.strips[0].mute), None)
     if st is None: return
     d = BAKED[st.name]; vals = d[max(0, min(len(d) - 1, sc.frame_current - d[0][0]))][2]
@@ -120,6 +122,6 @@ bpy.app.handlers.frame_change_post.append(face_feed)
 select(E2); print("! FBX triangles", stats(E2))
 for a_ in list(bpy.data.actions):
     if a_ not in EACT.values(): bpy.data.actions.remove(a_)
-bpy.ops.export_scene.fbx(filepath=os.path.join(OUT, "Character.fbx"), use_selection=True, object_types={'ARMATURE', 'MESH'}, use_mesh_modifiers=False, add_leaf_bones=False, use_armature_deform_only=False, bake_anim=True, bake_anim_use_all_bones=True, bake_anim_use_nla_strips=True, bake_anim_use_all_actions=False, bake_anim_simplify_factor=.05, path_mode='COPY', embed_textures=True, mesh_smooth_type='FACE', use_tspace=False)
+bpy.ops.export_scene.fbx(filepath=os.path.join(OUT, "Character.fbx"), use_selection=True, object_types={'ARMATURE', 'MESH'}, use_mesh_modifiers=False, add_leaf_bones=False, use_armature_deform_only=False, bake_anim=bool(CLIPS), bake_anim_use_all_bones=True, bake_anim_use_nla_strips=True, bake_anim_use_all_actions=False, bake_anim_simplify_factor=.05, path_mode='COPY', embed_textures=True, mesh_smooth_type='FACE', use_tspace=False)
 print("! FBX done")
 bpy.app.handlers.frame_change_post.remove(face_feed)

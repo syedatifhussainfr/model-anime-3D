@@ -20,3 +20,19 @@
 | Figure cut off at the picture edge | keep a margin | PNG check: transparency and edge |
 | Hair flat or too round in three-quarter | only that view shows it | `hair.diagonal_fullness` |
 | Labels on the sheet counted as character | compare only the figure | built into figure detection |
+| Same picture round after round | every round must change the model, positions are read off, not guessed | `grid`, `rounds` |
+| Jaw bent to make the chin rounder | an approved shape is fixed | step 7 |
+| Painted jaw line doubled the outline or broke | one outline only: skin under the jaw tucked behind the edge | `head.tuck_under`; jaw from eight directions |
+| Steps in the outline | a row of the mesh must lie exactly on the edge that carries the line; let its width fade over a long distance | built into the head |
+| Overlapping hair shells flickered and gaped | one closed volume with painted strands | `hair.from_drawing` |
+| Dark patch on the back of the neck | the hair behind the ear had no lower end and ran down into the collar | it stops at the lowest height in `behind_ear`; look into the collar from behind |
+| Head made smaller, figure became too short | real height is measured after building | `real height` in the model check |
+| Simulation showed old movement | clear stored caches before simulating | built into the physics check |
+| Soft hair trembled and sank | no collision for soft hair, stiffer roots | `comes to rest`, `keeps the modelled shape` |
+| Hoodie lining cut into the waistband | lining narrower than the garment, wider than what is under it | crossing faces in the physics check |
+| Old pictures judged after a failed build | stop at the first failure, look at the file time | `run.py` stops with a message |
+| Skin came through the trousers when the leg was lifted | body and cloth move by the same formula, always covered skin is switched off | `compare/poses.png` |
+| Hip got thin, knee and elbow turned into balloons | sharp break on the outer side of the joint, soft fold on the inner side | `compare/poses.png` |
+| Hands like boards | tapered fingers, visible palm, thumb that grows out of the palm, thinner line | `compare/poses.png` |
+| Open mouth torn after thinning the mesh | closed lips share their points: tell them apart slightly opened | open mouth in `compare/unity.png` |
+| Jaw outline stayed when the mouth opened | the outline follows the face shapes | open mouth in `compare/unity.png` |

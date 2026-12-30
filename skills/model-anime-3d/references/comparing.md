@@ -21,3 +21,28 @@
 - Edges: gaps in the hair, frayed hems, skin showing through cloth, garments floating?
 
 Change one group of values at a time, build again, look again. Inner lines (hair strands, folds) are drawn freely by artists and count less than the outline.
+
+## Reading a position off the drawing
+
+`run.py grid head_side -60 60 -10 170` shows drawing and model side by side under the same grid, in units (heights above the chin for heads). Write down 6 to 12 points along the edge in the drawing, put them into the matching list, build, compare again. This traces an outline in one or two rounds; shifting values by feel takes ten.
+
+Every `model` run is stored in `DIR/compare/rounds` with its settings and close-ups. `run.py rounds` prints the history.
+
+## Angles no sheet shows
+
+Turn the model in Blender or render it from these directions and look:
+
+| Angle | Typical flaw |
+|---|---|
+| top of the head | stretched texture, visible parting seam |
+| neck from behind and above | bare skin or a stray dark patch below the hairline |
+| into the collar or hood, under the hem | holes, lining cutting into trousers |
+| soles | open mesh |
+| jaw from about eight directions, also from slightly below | line that breaks, doubles or shows steps |
+| bent knees, turned head, `compare/physics.png` | hair in the face, cloth through cloth |
+
+## When it cannot match
+
+- Views of one sheet often contradict each other. Decide with front and side, name the view that stays `FAIL` and say why.
+- A shape that the user drew or approved is fixed. Solve a problem nearby with the outline, shading or hair, not by bending that shape.
+- No usable back view: design the back from the front and side hairline, darker underneath, tips over the collar.

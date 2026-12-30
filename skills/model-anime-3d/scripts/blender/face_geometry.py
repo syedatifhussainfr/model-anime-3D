@@ -94,13 +94,20 @@ JAW = _jk[np.argsort(_jk[:, 0])]                # one smooth curve from cheek to
 def jaw_z(x): return np.interp(np.abs(x), JAW[:, 0], JAW[:, 1])
 _ja = np.linspace(0, np.pi*.62, 400); _jr = HEAD_ROWS[13]; _jx = ring(_ja, _jr[6], _jr[3], _jr[4], _jr[5], _jr[7], 2.1)[0]
 _jd = (jaw_z(_jx) - np.where(np.cos(_ja) >= 0, lerp(_jr[1], _jr[0], np.abs(np.cos(_ja))**2.7), _jr[1]))*smooth(np.pi*.62, np.pi*.5, _ja)
+TUCK = None
 def head_surf(a, v, features=True):
     """a = azimuth (rad, 0 front, + = character's left), v = row coordinate"""
     R = cspline(HEAD_ROWS, v); s = np.abs(np.cos(a)) ** 2.7
     x, f = ring(a, np.maximum(R[..., 6], .01), R[..., 3], R[..., 4], R[..., 5], R[..., 7], 2.1)
+    if cfg('head.chin_radius'): 
+        g = R[..., 3] - x**2/(2*cfg('head.chin_radius')); h = cfg('head.chin_blend'); m = np.maximum(f, g) + h/4*np.maximum(1 - np.abs(f - g)/h, 0)**2 - h/4*np.exp(-(x/(.9*h))**2)      # soft, so no crease crosses the jaw
+        f = np.where(np.cos(a) > 0, lerp(f, m, smooth(10.6, 12.6, v)*smooth(14.6, 13.4, v)), f)       # a narrow jaw still ends in a round chin
     z = np.where(np.cos(a) >= 0, lerp(R[..., 1], R[..., 0], s), lerp(R[..., 1], R[..., 2], s))
     z = z + np.interp(np.abs(np.arctan2(np.sin(a), np.cos(a))), _ja, _jd, right=0.)*smooth(10.6, 13, v)*smooth(15.2, 13.2, v)
-    z = z + 9.5*smooth(1.12, 2.15, np.abs(np.arctan2(np.sin(a), np.cos(a))))*smooth(9.3, 13.2, v)*smooth(17, 14, v)       # jaw line climbs gently towards the ear
+    z = z + cfg('head.jaw_climb')*smooth(1.12, 2.15, np.abs(np.arctan2(np.sin(a), np.cos(a))))*smooth(9.3, 13.2, v)*smooth(17, 14, v)       # jaw line climbs gently towards the ear
+    if TUCK is not None:                    # the skin under the jaw stays behind the drawn edge, so the edge itself is the silhouette from every side
+        i, j = np.clip(f + 60, 0, 114.99), np.clip(x + 46, 0, 91.99); p, q = i.astype(int), j.astype(int); i, j = i - p, j - q; up = (TUCK[p, q]*(1-j) + TUCK[p, q+1]*j)*(1-i) + (TUCK[p+1, q]*(1-j) + TUCK[p+1, q+1]*j)*i
+        z = z + np.maximum(up - z, 0)*smooth(13., 13.06, v)*smooth(16.95, 16.1, v)
     if features:
         fr = smooth(0.05, .5, np.cos(a)) * smooth(14.6, 12.5, v) * smooth(2, 4, v)
         z0 = R[..., 0]; wd = np.interp(canon(z0), [0, 14, 22, 30, 34, 42, 48, 54, 60, 70], [13, 13, 12, 9, 5.4, 4.4, 5.6, 11, 14, 14])
@@ -108,6 +115,15 @@ def head_surf(a, v, features=True):
     return np.stack([x, f, z + CHIN], -1)
 def u_to_a(u):   # u in 0..1, front of the face gets most of the texture
     d = (np.asarray(u, float) - .5) * 2; return np.pi * (.45 * d + .55 * d**3)
+def jaw_tuck():
+    """lowest height on a 1-unit grid [forward -60.., sideways -46..] that no horizontal view sees below the jaw edge"""
+    a = np.linspace(-np.pi, np.pi, 601); E = head_surf(a, np.full(601, 13.), False); E[:, 2] -= CHIN; E[np.abs(a) > np.pi*.62, 2] = 60; f, x = np.mgrid[-60:56, -46:47].astype(float); P = np.stack([x.ravel(), f.ravel()], 1); up = np.full(len(P), -99.)
+    for d in np.linspace(0, np.pi, 25)[:-1]:
+        c, s = np.cos(d), np.sin(d); g = (E[:, 0]*s - E[:, 1]*c)[None] - (P[:, 0]*s - P[:, 1]*c)[:, None]; h = (E[:, 0]*c + E[:, 1]*s)[None] - (P[:, 0]*c + P[:, 1]*s)[:, None]; X = g[:, :-1]*g[:, 1:] <= 0; k = np.abs(g[:, :-1])/np.maximum(np.abs(g[:, :-1]) + np.abs(g[:, 1:]), 1e-9); hh = h[:, :-1]*(1-k) + h[:, 1:]*k; zz = E[None, :-1, 2]*(1-k) + E[None, 1:, 2]*k
+        A, B = [np.where(X & m, zz, 99.).min(1) for m in (hh >= 0, hh < 0)]; lo = np.minimum(A, B); up = np.where((A < 99) & (B < 99), np.maximum(up, lo), up)
+    out = up < -50; D = np.linalg.norm(P[out][:, None] - E[None, :, :2], axis=-1); up[out] = np.minimum(E[:, 2], 46)[D.argmin(1)]          # outside the edge: the height of the nearest edge point, so that nothing wrong is mixed in along the edge
+    G = np.minimum(up + 1., 46).reshape(f.shape); Q = np.pad(G, 1, mode='edge'); return np.maximum(G, (Q[:-2, 1:-1] + Q[2:, 1:-1] + Q[1:-1, :-2] + Q[1:-1, 2:])/4)
+if cfg('head.tuck_under'): TUCK = jaw_tuck()
 NHR, NHC = 180, 160
 NV = len(HEAD_ROWS) - 1
 

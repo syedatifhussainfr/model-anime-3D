@@ -8,10 +8,10 @@ if part('skirt'):                             # hips stay inside the drawn skirt
 TORSO_N = cfg('body.torso_squareness')
 NS = 32                                   # torso segments
 ARM_R0, ARM_R1, ARM_C = 3, 9, (6, 10)      # armhole: rows 3..9, columns 6..10 -> 20 boundary verts
-SHOULDER, ELBOW, WRIST, HAND = np.array(cfg('body.shoulder'), float), np.array(cfg('body.elbow'), float), np.array(cfg('body.wrist'), float), np.array((132., 0., 462.))
+SHOULDER, ELBOW, WRIST, HAND = np.array(cfg('body.shoulder'), float), np.array(cfg('body.elbow'), float), np.array(cfg('body.wrist'), float), None
 def arm_axis(t):
     """t: 0 shoulder, 1 elbow, 2 wrist"""
-    return cspline(np.array([[58, -9, 765], SHOULDER, ELBOW, WRIST, WRIST + [30, 4, -112]], float), np.asarray(t, float) + 1)
+    return cspline(np.array([[58, -9, 765] if ELBOW[2] < SHOULDER[2] - 60 else 2*SHOULDER - ELBOW, SHOULDER, ELBOW, WRIST, WRIST + np.array(cfg('body.hand_direction'))*120*[.65, 1, 1.009] + [0, 4, 0]], float), np.asarray(t, float) + 1)
 def torso_grid(off=0., rows=None, taper=None):
     T = TORSO if rows is None else rows; a = np.linspace(0, 2*np.pi, NS + 1)[:-1]; out = []
     for i, r in enumerate(T):
@@ -65,9 +65,9 @@ def build_torso_arms(sh, off, arm_rows, neck_cap=False):
 
 # ---------- hand ----------------------------------------------------------
 # palm frame: D down the hand, W towards the thumb (forward), N out of the back of the hand
-HD = norm(np.array((.385, 0., -.925))); HW = np.array((0., 1., 0.)); HN = np.cross(HW, HD); HN = HN if HN[0] > 0 else -HN
-HO = WRIST - [1, 0, 0]
-def hand_pt(d, w, n): return HO + HD*d + HW*w + HN*n
+HD = norm(np.array(cfg('body.hand_direction'), float)); HS_ = cfg('body.hand_scale'); HW = np.array((0., 1., 0.)); HN = np.cross(HW, HD); HN = HN if HN[0] > 0 else -HN
+HO = WRIST - [1, 0, 0] + HD*cfg('body.hand_out')          # hand_out: how much further the palm comes out of the sleeve
+def hand_pt(d, w, n): return HO + (HD*d + HW*w + HN*n)*HS_
 FINGERS = cfg('body.fingers')
 THUMB = cfg('body.thumb')
 NOINK = set(); FJ = {}      # finger joint positions for the rig (left hand)
@@ -103,11 +103,11 @@ def add_hand(sh, end, sgn):
     flip = d; webs = set(mid.values()) - {mid[0], mid[8]}
     def quadring(A, B):                             # orientation is repaired by recalc afterwards
         sh.bridge(A, B)
-    for fi, (name, kn, L, rad, tilt, spread) in enumerate(FINGERS):
+    for fi, (name, kn, L, rad, tilt, spread) in enumerate([(a, k, l*HS_, r*HS_, *o) for a, k, l, r, *o in FINGERS]):
         a = fi*2; base = [top[a], top[a+1], top[a+2], mid[a+2], bot[a+2], bot[a+1], bot[a], mid[a]]
         P0 = hand_pt(*kn); seg = [(0, 0), (.08, 1.02), (.20, .98), (.36, .97), (.46, 1.05), (.55, .98), (.68, .92), (.77, .97), (.85, .91), (.93, .77), (.985, .47)]
         js = [P0]; pos = P0.copy(); dirs = []
-        bend = [tilt, tilt + .36, tilt + .60]
+        bend = [tilt, tilt + .36*cfg('body.finger_curl'), tilt + .60*cfg('body.finger_curl')]
         def fdir(b): return norm(HD*math.cos(b) - HN*math.sin(b) + HW*spread)
         cut = [0, .46, .77, 1.0]
         for s in range(3): js.append(js[-1] + fdir(bend[s])*L*(cut[s+1]-cut[s]))
@@ -116,7 +116,7 @@ def add_hand(sh, end, sgn):
         for t, rr in seg[1:]:
             s = min(int(np.searchsorted(cut, t, side='right') - 1), 2); u = (t - cut[s])/(cut[s+1]-cut[s]); c = lerp(js[s], js[s+1], u)
             b = np.interp(t, [0, .34, .46, .58, .77, .88], [bend[0], bend[0], (bend[0]+bend[1])/2, bend[1], (bend[1]+bend[2])/2, bend[2]]); D_ = fdir(b); W_ = norm(HW - D_*np.dot(HW, D_)); N_ = np.cross(W_, D_); N_ = N_ if N_ @ HN > 0 else -N_
-            r = rad*rr*(1 - .16*t); ring8 = [c + W_*w*r*.80 + N_*n*r*.86 for w, n in k8]; v = sh.verts(np.array(ring8)*M, part, 100 + fi*10 + t*9.9); quadring(cur, v); cur = v
+            r = rad*rr*(1 - cfg('body.finger_taper')*t); ring8 = [c + W_*w*r*.80 + N_*n*r*.86 for w, n in k8]; v = sh.verts(np.array(ring8)*M, part, 100 + fi*10 + t*9.9); quadring(cur, v); cur = v
         tipc = sh.verts([(js[3] + fdir(bend[2])*.4)*M], part, 100 + fi*10 + 9.9)[0]
         for j in range(8): sh.F.append((cur[j], cur[(j+1) % 8], tipc))
     # thumb
@@ -125,7 +125,7 @@ def add_hand(sh, end, sgn):
     cur = base; Bc = np.mean([sh.V[i] for i in base], 0)*M
     tp = [(.15, 7.6), (.45, 6.9), (.8, 6.0), (1.05, 5.7), (1.4, 5.0), (1.8, 4.9), (2.05, 5.2), (2.35, 5.0), (2.65, 4.2), (2.87, 3.0), (2.97, 1.7)]
     prev8 = np.array([sh.V[i]*M for i in base])
-    for t, r in tp:
+    for t, r in ((a_, b_*HS_) for a_, b_ in tp):
         s = min(int(t), 2); c = lerp(J[s], J[s+1], t - s); D_ = norm(J[min(s+1, 3)] - J[max(s, 0)]) if t < 2.4 else norm(J[3]-J[2])
         a1 = prev8[2] - prev8[6]; U1 = norm(a1 - D_*(a1@D_)); U2 = np.cross(D_, U1); th = np.arange(8)*np.pi/4
         R = np.array([c + U1*np.cos(q)*r*.92 + U2*np.sin(q)*r*.86 for q in th]); bk = min(((np.linalg.norm(np.roll(R[::dd], kk, 0) - prev8 - (R.mean(0)-prev8.mean(0)), axis=1).sum(), kk, dd) for kk in range(8) for dd in (1, -1)), key=lambda z: z[0]); R = np.roll(R[::bk[2]], bk[1], 0)
@@ -148,6 +148,13 @@ def add_hand(sh, end, sgn):
 LEG = cfg('body.leg_rows')
 def leg_axis(z):
     L = np.array(LEG)[::-1]; return np.stack([-np.interp(z, L[:, 0], L[:, 1]), np.interp(z, L[:, 0], L[:, 2]), np.asarray(z, float)*1.0], -1)
+FT_ = cfg('body.feet'); _fa = math.radians(FT_["angle"])
+def foot_place(P):
+    """moves the standard left foot (middle x 28.2, forward 15) to its place in the drawing: size, turned out by an angle, position"""
+    P = np.array(P, float); x, f = (P[..., 0] - 28.2)*FT_["scale"][0], (P[..., 1] - 15)*FT_["scale"][1]; P[..., 0] = FT_["centre"][0] + x*math.cos(_fa) + f*math.sin(_fa); P[..., 1] = FT_["centre"][1] + f*math.cos(_fa) - x*math.sin(_fa); return P
+def foot_forward(P):
+    """the reverse: forward coordinate of a point in the standard foot (either side)"""
+    return ((np.abs(P[:, 0]) - FT_["centre"][0])*math.sin(_fa) + (P[:, 1] - FT_["centre"][1])*math.cos(_fa))/FT_["scale"][1] + 15
 def leg_rings(off=0., z_hi=None):
     """rings of 20 verts, left leg, from the hip to the toes"""
     th = np.linspace(0, 2*np.pi, 21)[:-1]; out = []
@@ -157,7 +164,7 @@ def leg_rings(off=0., z_hi=None):
     # foot: rings pivot from horizontal (ankle) to vertical (toes)
     for ang, c, w, h in ((22,(23.4,-14,60),14.6,20),(45,(24.6,-7,46),15.4,22),(66,(26,6,36),16.2,18.5),(82,(27.4,22,29),17.2,14),(90,(28.2,38,25),18.2,10.5),(92,(28.4,52,22),17.4,8.5),(94,(28.2,62,20),13.5,6.5)):
         q = math.radians(ang); dn = np.array((0, math.cos(q), math.sin(q)))   # 'front' direction of the ring rotates up
-        out.append((-ang, np.stack([c[0] + (w+off)*np.sin(th), c[1] + (h+off)*np.cos(th)*dn[1], c[2] + (h+off)*np.cos(th)*dn[2]], 1)))
+        out.append((-ang, foot_place(np.stack([c[0] + (w+off)*np.sin(th), c[1] + (h+off)*np.cos(th)*dn[1], c[2] + (h+off)*np.cos(th)*dn[2]], 1))))
     return out
 
 def relax_armhole(sh, it=6):
@@ -185,7 +192,8 @@ def square_shoulders(sh, inset=0.):
 def build_body():
     sh = Shell()
     armr = [(.14,14.5,17,None),(.32,14,16.5,None),(.55,13.4,15,None),(.78,12.8,13.6,None),(.92,12.2,13,None),(1.0,12.2,12.8,None),(1.08,12.6,12.8,None),(1.25,13,13.4,None),(1.5,11.8,13,None),(1.75,9.8,12.2,None),(1.92,8.8,11.8,None),(2.0,8.7,11.9,None)]
-    I, ends = build_torso_arms(sh, 0., armr); relax_armhole(sh, 4); square_shoulders(sh, 4.5)
+    armr = [(t, *(lerp(1, HS_, float(smooth(1.3, 1.95, t)))*r for r in (a, b_)), w) for t, a, b_, w in armr]; I, ends = build_torso_arms(sh, 0., armr); relax_armhole(sh, 4)
+    if len(SHOULDER_LINE): square_shoulders(sh, 4.5)
     for sgn in (1, -1): add_hand(sh, ends[sgn], sgn)
     # neck stump cap
     c = sh.verts([np.array((0, -4, 765.))], 'torso', 0)[0]
@@ -226,9 +234,9 @@ def nail(tip, prev, nrm, r):
         u, v = np.meshgrid(np.linspace(-1, 1, 7), np.linspace(-1, 1, 7)); q = 1/np.maximum(1, (np.abs(u)**4+np.abs(v)**4)**.25); u, v = u*q, v*q
         c = tip - D_*r*1.25; G = c + W_*(u*r*.60)[..., None] + D_*(v*r*.95)[..., None] + N_*(r*(.90 - .30*u**2 - .14*np.maximum(v, 0)**2))[..., None]
         V, F, UV = thick_sheet(G*M, .8, normal_hint=(tip - N_*30)*M); nl.add(V, F, UV)
-for n_, k_, L_, r_, *_ in FINGERS: nail(FJ[n_][3], FJ[n_][2], HN, r_*.86*.82)
-nail(FJ["Thumb"][3], FJ["Thumb"][2], norm(HN*.62 + HW*.72), 4.0)
+for n_, k_, L_, r_, *_ in FINGERS: nail(FJ[n_][3], FJ[n_][2], HN, r_*(1.02 - cfg('body.finger_taper'))*.82*HS_)
+nail(FJ["Thumb"][3], FJ["Thumb"][2], norm(HN*.62 + HW*.72), 4.0*HS_)
 NAILS = nl.obj("Char_Fingernails", "Char_Body", MAT["Nail"])
 
-ink_group(BODY, np.where(np.isin(np.arange(len(_bv)), list(NOINK)), 0., 1.)); add_outline(BODY, .9, MAT_OUT_SKIN, 'Outline_Width'); BODY.modifiers['Anime_Outline'].thickness_vertex_group = 0; add_outline(NAILS, .25, MAT_OUT_SKIN)
+ink_group(BODY, np.where(np.isin(np.arange(len(_bv)), list(NOINK)), 0., np.where(np.char.startswith(np.array(BODY_PART), 'hand'), cfg('body.hand_line'), 1.))); add_outline(BODY, .9, MAT_OUT_SKIN, 'Outline_Width'); BODY.modifiers['Anime_Outline'].thickness_vertex_group = 0; add_outline(NAILS, .25, MAT_OUT_SKIN)
 

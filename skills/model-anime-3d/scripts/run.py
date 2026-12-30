@@ -6,7 +6,11 @@
   python run.py measure VIEW [STEP]           grid and outline table of one view
   python run.py model     --project DIR       build the model quickly, check it, compare it with the drawing
   python run.py compare [VIEW ...]            compare again without building
+  python run.py grid VIEW LEFT RIGHT BOTTOM TOP   drawing and model under the same measuring grid, to read outlines off point by point
+  python run.py rounds                        every correction round so far: what got closer, what got worse
   python run.py build                         full build with cloth and hair simulation: .blend, .glb, .fbx, textures
+  python run.py poses                         the model bent like in an animation: hands, elbows, hips, knees (part of 'model' too)
+  python run.py unity                         light, rigged FBX for Unity (Humanoid bone names, T-pose, textures beside it), checked after opening it again
   python run.py library [CLIP ...]            animation library: rig, 24 clips + own clips, movement check
   python run.py storyboard|lines|frames CLIP  12 reference frames: draw them | lay the pose lines over them | compare with the result
   python run.py animation CLIP                add one own clip: build, movement check, comparison with its reference frames, video
@@ -106,10 +110,35 @@ def c_figures(a): job("measure.py", "FIGURES")
 def c_measure(a): job("measure.py", *(a.what or ["front"]))
 def c_compare(a, blend=None): V = a.what or views(); parallel([j("compare.py", v, blend=blend or MODEL()) for v in V]) if V else print("No reference.views in character.json: the comparison was skipped")
 def c_model(a):
-    V = views(); job("build_character.py", name="build_model", env={"CHAR_STAGE": "model", "CHAR_TEXDIV": "2"}); parallel([j("check_model.py", blend=MODEL()), j("preview.py", blend=MODEL())] + [j("compare.py", v, blend=MODEL()) for v in V])
+    V = views(); job("build_character.py", name="build_model", env={"CHAR_STAGE": "model", "CHAR_TEXDIV": "2"}); parallel([j("check_model.py", blend=MODEL()), j("preview.py", blend=MODEL()), j("poses.py", blend=MODEL())] + [j("compare.py", v, blend=MODEL()) for v in V])
     if not V: print("No reference.views in character.json: the comparison was skipped")
-    print("\nNow LOOK at every picture in", P_("compare"))
-def c_build(a): views(); job("build_character.py", name="build_full"); parallel([j("check_model.py", blend=P_("out", "Character.blend")), j("preview.py", blend=P_("out", "Character.blend"))] + [j("compare.py", v, blend=P_("out", "Character.blend")) for v in views()])
+    else: record(V)
+    print("\nNow LOOK at every picture in", P_("compare", "closeups"), "and", P_("compare"))
+    print("Name every difference, correct character.json, run model again. Stop only when two rounds in a row show nothing left to improve.")
+def record(V):
+    """keeps every correction round (settings + close-ups), so that a round that made things worse can be taken back"""
+    R = P_("compare", "rounds"); os.makedirs(R, exist_ok=True); n = 1 + max([int(d) for d in os.listdir(R) if d.isdigit()] or [0]); d = os.path.join(R, f"{n:02d}"); os.makedirs(d); shutil.copy(P_("character.json"), d); s = {}
+    if os.path.isdir(P_("compare", "closeups")): shutil.copytree(P_("compare", "closeups"), os.path.join(d, "closeups"))
+    if os.path.exists(P_("compare", "preview.png")): shutil.copy(P_("compare", "preview.png"), d)
+    for v in V:
+        e = json.load(open(P_("compare", v + ".json"), encoding="utf-8")); s[v] = {"ok": e["ok"], "outline": e["silhouette_mean"], "lines": e["inner_lines_mean"], "colour": e.get("colour_gap", 0), "open": len(e["differences"]) + len(e.get("notes", []))}
+    json.dump(s, open(os.path.join(d, "scores.json"), "w", encoding="utf-8"), indent=1); show_rounds(2)
+def show_rounds(last=0):
+    R = P_("compare", "rounds"); N = sorted((d for d in os.listdir(R) if d.isdigit()), key=int) if os.path.isdir(R) else []
+    if not N: print("No rounds yet: run.py model"); return
+    S = {d: json.load(open(os.path.join(R, d, "scores.json"), encoding="utf-8")) for d in N}; print("\nround  view            outline  inner lines  colour  open points")
+    for i, d in enumerate(N):
+        if last and i < len(N) - last: continue
+        old = S[N[i-1]] if i else {}
+        for v, e in S[d].items():
+            o = old.get(v); w = "" if not o else "  closer" if e["outline"] < o["outline"] - .03 or e["colour"] < o["colour"] - .01 and e["outline"] < o["outline"] + .03 else "  WORSE than the round before" if e["outline"] > o["outline"] + .05 or e["colour"] > o["colour"] + .01 else "  same"
+            print(f"{d:>5}  {v:<15} {e['outline']:>6}  {e['lines']:>10}  {e['colour']:>6}  {e['open']:>6}  {'PASS' if e['ok'] else 'FAIL'}{w}")
+    print(f"Settings of every round: {R}. To take a round back, copy its character.json over yours.")
+def c_rounds(a): show_rounds()
+def c_grid(a): views(); job("grid.py", *a.what)
+def c_build(a): views(); job("build_character.py", name="build_full"); parallel([j("check_model.py", blend=P_("out", "Character.blend")), j("check_physics.py", blend=P_("out", "Character.blend")), j("preview.py", blend=P_("out", "Character.blend"))] + [j("compare.py", v, blend=P_("out", "Character.blend")) for v in views()])
+def c_poses(a): job("poses.py", blend=MODEL())
+def c_unity(a): job("export_unity.py", blend=P_("out", "Character.blend")); job("check_unity.py"); print("Copy the whole folder", P_("out", "unity"), "into Assets; then Rig > Animation Type > Humanoid. LOOK at", P_("compare", "unity.png"))
 def motion(ids):
     """movement check; where a hand or sleeve touches the clothes the arm gets more room and the clip is made again (at most four times)"""
     ids = list(ids); f = P_("library", "arm_room.json"); room = json.load(open(f, encoding="utf-8")) if os.path.exists(f) else {}
@@ -168,10 +197,10 @@ def c_report(a):
         elif f.startswith("files_"): rows += [("file " + f.split("_")[1], k, v["ok"], "" if v["ok"] else json.dumps(v)) for k, v in d.items()]
         elif f.endswith("_frames.json"): rows.append(("reference frames", f[:-12], d["ok"], "; ".join(d["problems"]) or "all 12 frames follow the reference"))
     rows = list({r[:2]: r for r in rows}.values()); [print(f"{'PASS' if r[2] else 'FAIL'}  {r[0]:<17} {r[1]:<32} {r[3]}") for r in rows]; n = sum(not r[2] for r in rows); print(f"\n{len(rows) - n} passed, {n} failed. Numbers do not replace looking at the pictures."); return 1 if n else 0
-CMD = dict(check=c_check, new=c_new, figures=c_figures, measure=c_measure, model=c_model, compare=c_compare, build=c_build, library=c_library, storyboard=frames("DRAW"), lines=frames("LINES"), frames=frames("COMPARE"), animation=c_animation, render=c_render, export=c_export, report=c_report)
+CMD = dict(check=c_check, poses=c_poses, unity=c_unity, new=c_new, figures=c_figures, measure=c_measure, model=c_model, compare=c_compare, rounds=c_rounds, grid=c_grid, build=c_build, library=c_library, storyboard=frames("DRAW"), lines=frames("LINES"), frames=frames("COMPARE"), animation=c_animation, render=c_render, export=c_export, report=c_report)
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); p.add_argument("command", choices=CMD); p.add_argument("what", nargs="*"); p.add_argument("--project", default="."); p.add_argument("--jobs", type=int, default=max(1, min(4, (os.cpu_count() or 4)//2))); a = p.parse_args(); PROJECT = os.path.abspath(a.project); JOBS = a.jobs; t = time.time()
     try: rc = CMD[a.command](a)
     except Failed as e: print(f"\nFAILED: {e}"); sys.exit(1)
-    if a.command not in ("check", "new", "report"): print(f"\nDone in {time.time() - t:.0f} s")
+    if a.command not in ("check", "new", "report", "rounds"): print(f"\nDone in {time.time() - t:.0f} s")
     sys.exit(rc if isinstance(rc, int) else 0)

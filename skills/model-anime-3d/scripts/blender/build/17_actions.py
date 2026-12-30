@@ -79,16 +79,24 @@ for f, t, kn in ((185, -34, 62), (199, -10, 24), (208, -11, 21), (222, 0, 0)): k
 for f, t, kn in ((196, 0, 0), (208, -11, 21), (222, 0, 0)): key("thigh.L", f, (X_, t)); key("shin.L", f, (X_, kn)); key("foot.L", f, (X_, -(t+kn)))
 for f in (250, 280, 300): u = (f == 280); key("chest", f, (X_, -1.6*u)); arms_rest(f, 1.4*u); relaxed_hands(f); key("head", f, (Y_, 5*u + 1), (X_, .5*u))
 blink(22, 58, 134, 208, 262); fkey("Smile", [(1, .2), (45, .25), (62, 1), (130, .9), (150, .7), (230, .9), (300, .5)]); fkey("Mouth_A", [(60, 0), (68, .55), (84, .15), (92, .5), (108, .1), (124, 0)]); fkey("Brow_Up", [(45, 0), (66, .7), (124, .4), (150, 0)])
-RANGES = {"Idle": (1, 121), "Walk": (1, 33), "Showcase": (1, 300)}
+RANGES = {"Idle": (1, 121), "Walk": (1, 33), "Showcase": (1, 300)}; CLIPS = [n for n in RANGES if n in cfg('physics.clips')]; RANGES = {n: RANGES[n] for n in CLIPS}
+for n_ in ("Idle", "Walk", "Showcase"):
+    if n_ not in CLIPS: bpy.data.actions.remove(bpy.data.actions[n_])
+if not CLIPS:                                  # no animation wanted: only a short turn left and right that shows the cloth and hair moving; it is not exported
+    new_action("Physics_Test"); LASTQ.clear(); RANGES["Physics_Test"] = (1, 120)
+    for f, a, z in ((1 - PRE, 0, 0), (1, 0, 0), (14, 40, 0), (30, -40, 0), (46, 25, 0), (60, 0, 0), (68, 0, -14), (76, 0, 0), (120, 0, 0)):
+        key("root", f, (Z_, a)); key("hips", f, (X_, 0), loc=(0, 0, z))
+        for sd in "LR": key("thigh."+sd, f, (X_, 1.6*z)); key("shin."+sd, f, (X_, -3.2*z)); key("foot."+sd, f, (X_, 1.6*z))
+MAIN_CLIP = "Showcase" if "Showcase" in CLIPS else list(RANGES)[-1]
 def use_action(name):
     RIG.animation_data.action = bpy.data.actions[name]
     a_ = bpy.data.actions[name]
     if len(a_.slots): RIG.animation_data.action_slot = a_.slots[0]
     f0, f1 = RANGES[name]; scene.frame_start, scene.frame_end = f0, f1; set_cache(1 - PRE - 30, f1)
     for p_ in FACE_PROPS: RIG[p_] = 0.0
-for n_ in ("Idle", "Walk"):                                    # endless loops in the editor
+for n_ in [n for n in ("Idle", "Walk") if n in CLIPS]:                                    # endless loops in the editor
     for lay in bpy.data.actions[n_].layers:
         for st in lay.strips:
             for cb in st.channelbags:
                 for fc in cb.fcurves: fc.modifiers.new('CYCLES')
-use_action("Showcase"); scene.frame_set(1)
+use_action(MAIN_CLIP); scene.frame_set(1)

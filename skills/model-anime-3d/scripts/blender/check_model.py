@@ -16,7 +16,7 @@ LEG = ("thigh.", "shin.", "foot.", "toe.")
 def sides(o):
     """+1 left leg, -1 right leg, 0 rest, per vertex of the evaluated mesh"""
     dg = bpy.context.evaluated_depsgraph_get(); e = o.evaluated_get(dg); me = e.to_mesh(); g = {i.index: (1 if i.name.endswith(".L") else -1) for i in o.vertex_groups if i.name.startswith(LEG)}; s = np.array([sum(w.weight*g.get(w.group, 0) for w in v.groups) for v in me.vertices]); c = np.empty(len(me.vertices)*3); me.vertices.foreach_get("co", c); c = c.reshape(-1, 3); f = [tuple(p.vertices) for p in me.polygons]; e.to_mesh_clear(); return c, np.where(s > .5, 1, np.where(s < -.5, -1, 0)), f
-LEGS = [o for o in O if o.type == 'MESH' and (o.name in ("Char_Stockings", "Char_Body") or o.name.startswith("Char_") and any(q["name"] == o.name[5:] and q.get("legs") for q in ST.cfg('shells')))]
+LEGS = [o for o in O if o.type == 'MESH' and (o.name in ("Char_Stockings", "Char_Body", "Char_Trousers") or o.name.startswith("Char_") and any(q["name"] == o.name[5:] and q.get("legs") for q in ST.cfg('shells')))]
 def leg_gap():
     """smallest free space between the legs from the ankle to the upper thigh, and whether the surfaces cross"""
     g = 9.; cross = 0
@@ -39,6 +39,7 @@ def zero():
 zero(); g, x = leg_gap(); note("legs separate, standing", g > 3 and x == 0, f"smallest gap {g:.1f} mm, {x} crossing faces")
 g, x, c0 = feet(); note("feet do not collide, standing", x == 0 and g > .5, f"gap between the shoes {g:.1f} mm, {x} crossing faces")
 note("shoes on the ground", abs(c0[:, 2].min()) < .004, f"lowest point {c0[:, 2].min()*1000:.1f} mm")
+top = max(float(np.array([(o.matrix_world @ v.co).z for v in o.data.vertices]).max()) for o in O if o.type == 'MESH' and o.name.startswith("Char_") and len(o.data.vertices)); note("real height", -.02 < top/ST.HEIGHT - 1 < (.05 if not ST.part("cap") else .12), f"{top:.2f} m with loose strands, asked for {ST.HEIGHT:.2f} m")
 # knees bent with planted feet: the case that hid the back-to-front legs while the straight pose looked fine
 P0 = {b: rig.pose.bones[b].matrix.copy() for b in ("foot.L", "foot.R")}; rig["Leg_IK"] = 1.; worst, back, drift, tilt, cr = 9e9, -9, 0, 0, 0
 for d in (.01, .03, .06, .10):

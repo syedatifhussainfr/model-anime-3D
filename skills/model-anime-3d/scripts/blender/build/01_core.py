@@ -79,6 +79,12 @@ def thick_sheet(G, th, uv=None, closed=False, normal_hint=None):
     UV = np.concatenate([uv.reshape(-1, 2)] * 2)
     return V, F, UV
 
+def tube(m, P, r, mat=0, tag=0, closed=False, k=6):
+    """thin drawn ink line as real geometry"""
+    P = np.asarray(P, float); n = len(P); T = norm(np.roll(P, -1, 0) - np.roll(P, 1, 0)) if closed else norm(np.gradient(P, axis=0)); U = norm(np.cross(T, [.31, .17, 1.])); W = np.cross(T, U); th = np.arange(k)*2*np.pi/k
+    rr = np.full(n, r) if closed else r*np.clip(np.minimum(np.arange(n), np.arange(n)[::-1])/2., .15, 1)*np.ones(n); V = P[:, None] + (U[:, None]*np.cos(th)[None, :, None] + W[:, None]*np.sin(th)[None, :, None])*rr[:, None, None]
+    F = [(i*k+j, i*k+(j+1) % k, ((i+1) % n)*k+(j+1) % k, ((i+1) % n)*k+j) for i in range(n if closed else n-1) for j in range(k)]; m.add(V.reshape(-1, 3), F, None, mat, tag)
+
 # ---------- image helper ----------------------------------------------
 TEX = {}
 def srgb(h):
@@ -116,3 +122,10 @@ def poly_mask(X, Y, pts, soft, smooth_curve=True):
         with np.errstate(divide='ignore', invalid='ignore'): cr = ((y1 > p[:, 1:]) != (y2 > p[:, 1:])) & (p[:, :1] < (x2-x1)*(p[:, 1:]-y1)/(y2-y1) + x1)
         sd = np.where(cr.sum(1) % 2 == 1, d, -d); out[s] = smooth(-soft, soft, sd)
     return out.reshape(X.shape)
+def eval_bvh(ob, lv=2):
+    s = ob.modifiers["Subdivision"]; old = s.levels; s.levels = lv; off = [m for m in ob.modifiers if m != s and m.show_viewport]
+    for m in off: m.show_viewport = False            # ignore the ink hull
+    dg = bpy.context.evaluated_depsgraph_get(); dg.update(); e = ob.evaluated_get(dg); me = e.to_mesh(); v = np.empty(len(me.vertices)*3); me.vertices.foreach_get("co", v); v = v.reshape(-1, 3)/K; v = np.stack([v[:, 0], -v[:, 1], v[:, 2]], 1)
+    f = [tuple(p.vertices)[::-1] for p in me.polygons]; e.to_mesh_clear(); s.levels = old      # y is mirrored in px space -> flip winding
+    for m in off: m.show_viewport = True
+    return bvh_of(v, f), v, f

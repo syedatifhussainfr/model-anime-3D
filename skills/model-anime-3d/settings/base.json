@@ -8,7 +8,10 @@
   "cap": false,
   "emblem": false,
   "socks": true,
-  "cuffs": true
+  "cuffs": true,
+  "hoodie": false,
+  "trousers": false,
+  "sneakers": false
  },
  "colors": {
   "skin": "#FCDFD2",
@@ -94,8 +97,13 @@
   "cap_shadow": "#C9C4B6",
   "apron_shadow": "#CAC5B7",
   "belt": "#6A4A38",
-  "belt_shadow": "#5C3722"
+  "belt_shadow": "#5C3722",
+  "trousers": "#3A3F52",
+  "trousers_shadow": "#2A2E40",
+  "trousers_stitch": "#8D93A6"
  },
+ "unity": {"faces": {"default": 3000, "Char_Head": 26000, "Char_Hair_Volume": 13000, "Char_Hair_Locks": 40000, "Char_Hair_InnerVolume": 1500, "Char_Chin_Outline": 2400, "Char_Shoes": 6000, "Char_Trousers": 5500, "Char_Hoodie": 6500, "Char_Hood": 3500}, "most_triangles": 220000},
+ "physics": { "soft": {"hair": 0, "clothes": 0},"clothes": true, "clips": ["Idle", "Walk", "Showcase"], "texture_maps": true},
  "shells": [],
  "reference": {
   "image": "reference/sheet.png",
@@ -167,7 +175,17 @@
    [0, 47.6]
   ],
   "jaw": [[0, 0.55, 0], [4, 1.15, 0], [9.5, 3.55, 0], [18.5, 9.0, 0], [28, 16.4, 0], [36, 24.9, 0], [41.7, 33.6, 0], [45.3, 43.4, 0], [47.6, 56, 0]],
-  "ear_height": 45
+  "ear_height": 45,
+  "ear_forward": -8,
+  "ear_out": 0,
+  "ear_taper": 0,
+  "ear_outline": [],
+  "ear_centre": [-17.5, 55],
+  "ear_hollow": [],
+  "ear_lines": [],
+  "jaw_climb": 9.5,
+  "chin_radius": 0, "chin_blend": 10, "tuck_under": false, "chin_line": 0.65,
+  "scale": 1.0
  },
  "face": {
   "mouth_height": 21.6,
@@ -175,6 +193,13 @@
   "eye_move": [0, 0],
   "eye_size": [1, 1],
   "brow_move": 0,
+  "highlight_size": 1.0,
+  "shadows": [],
+  "neck_shadow": [],
+  "jaw_line": [],
+  "nose_marks": [45.6, 1.5, 40.0],
+  "pupil_size": [1, 1],
+  "lid_shadow": [2.2, 5.2],
   "iris_centre": [25.4, 60.0],
   "iris_half_size": [8.8, 10.9],
   "eye_outline": [
@@ -211,7 +236,14 @@
   "mouth_line_lower": [[-8.2, 0.15], [-5, -0.05], [0, -0.1], [5, -0.05], [8.2, 0.15]],
   "mouth_line_upper": [[-8.2, 0.75], [-5, 0.7], [0, 0.5], [5, 0.7], [8.2, 0.75]]
  },
- "hair": {"diagonal_fullness": [0.0, 0.0], 
+ "hair": {"diagonal_fullness": [0.0, 0.0],
+  "tiers": [],
+  "fringe": [],
+  "curls": [],
+  "from_drawing": {},
+  "traced": [],
+  "line_width": 1.2,
+  "shine_scatter": 0,
   "loose_locks": [
    {
     "L": [[58, -12, 131], [68.5, -14, 113], [78.5, -17, 95], [88.5, -20, 78], [96.5, -22, 62], [99, -23, 47], [96.5, -22.5, 33], [90, -20, 22]],
@@ -451,6 +483,10 @@
    [110, -24.4, -20.6, 13.1, 15.4],
    [92, -22.8, -19.5, 13.0, 16],
    [76, -22.6, -18.4, 14.0, 17.6]],
+  "hand_direction": [0.385, 0, -0.925],
+  "hand_scale": 1.0,
+  "finger_taper": 0.16, "hand_line": 1.0, "hand_out": 0, "finger_curl": 1.0,
+  "feet": {"angle": 0, "centre": [28.2, 15], "scale": [1, 1]},
   "shoulder_line": [[40, 757.5], [50, 754.5], [62, 751], [74, 746.5], [81, 738], [85.5, 726], [89, 712], [92, 699], [93.6, 690]],
   "knee": [29.6, -6, 284],
   "ankle": [22.6, -18, 82]
@@ -486,6 +522,24 @@
   "button_heights": [743.0],
   "collar_top": [[1.0, 25, 755.5], [8.5, 22, 764], [15.8, 13.5, 773], [19.2, -1, 777], [17.8, -17, 777], [10, -27, 776], [0, -29.5, 775.5]],
   "collar_edge": [[19.5, 38.5, 737], [26.5, 31, 745.5], [32.5, 14, 755], [34.5, -7, 759], [29, -25, 758.5], [15.5, -36, 756.5], [0, -39.5, 755.5]]
+ },
+ "hoodie": {
+  "torso_rows": [],
+  "torso_squareness": 2.6,
+  "sleeve_rows": [],
+  "hood_ribs": [],
+  "pocket": [],
+  "seams": [],
+  "folds": [],
+  "strings": []
+ },
+ "trousers": {
+  "waist_rows": [],
+  "leg_rows": [],
+  "squareness": 2.4,
+  "folds": 0,
+  "fold_shapes": [],
+  "lines": []
  },
  "skirt": {
   "waist_height": 613.0,

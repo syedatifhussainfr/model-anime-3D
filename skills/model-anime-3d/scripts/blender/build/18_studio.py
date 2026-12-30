@@ -25,10 +25,10 @@ for scr in bpy.data.screens:
             sp.region_3d.view_perspective = 'PERSP'; sp.region_3d.view_location = (0, 0, .85); sp.region_3d.view_distance = 3.2; sp.region_3d.view_rotation = Quaternion((.7071, .7071, 0, 0))
 note = bpy.data.texts.new("READ_ME"); note.write("""CHARACTER - quick guide
 Select 'Char_Armature' (Object Mode) -> Object Properties > Custom Properties:
-  Physics      1 = hair, skirt and bow follow the cloth simulation, 0 = pose those bones by hand
+  Physics      1 = hair and clothes follow the cloth simulation, 0 = pose those bones by hand
   Blink_L/R, Smile, Mouth_A, Mouth_O, Brow_Up, Brow_Worried, Look_*   facial controls
   Leg_IK / Arm_IK   0 = FK, 1 = IK (use the ik_* bones)
-Actions (Action Editor): Showcase, Walk, Idle.
+Actions (Action Editor): see the list there; Physics_Test only shows the cloth and hair moving.
 After changing the animation: select the SIM_ objects (collection Char_Physics) > Physics > Cloth > Cache > Delete Bake, then Bake.
 Outline width: 'Anime_Outline' modifier on each mesh. Cel look: 'NPR_AnimeCel' node group (Cel Amount 0 = pure PBR).
 """)

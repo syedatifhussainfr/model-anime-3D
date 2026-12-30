@@ -3,6 +3,7 @@ blender -b <file>.blend --python compare.py -- [view,view ...]      (run.py comp
 For every view in character.json > reference.views it writes to <project>/compare/:
   <view>.png          drawing | model | drawing at 50 % opacity over the model | outline map | outline directions
   outline map         red = line only in the drawing, blue = line only in the model, black = both agree
+  closeups/<view>_<part>.png   the same area of drawing and model, enlarged, side by side: this is where wrong details show
 and <view>.json with the gaps in model units, PASS / FAIL and the differences in plain words."""
 import bpy, json, math, os, sys
 import numpy as np
@@ -40,7 +41,7 @@ def turn(E, lo, hi):
     for i in range(k, len(p) - k): u, v = p[i] - p[i-k], p[i+k] - p[i]; best = max(best, math.degrees(math.acos(np.clip(u @ v/(np.linalg.norm(u)*np.linalg.norm(v) + 1e-9), -1, 1)))/6)
     return best
 def profile(q, OC, OR):
-    f = 1 if q['angle'] < 0 else -1; a, b = side_edge(OC, q, f), side_edge(OR, q, f); words, worst, rows = [], 0, []
+    f = 1 if q['angle'] < 0 else -1; a, b = side_edge(OC, q, f)/ST.cfg('head.scale'), side_edge(OR, q, f)/ST.cfg('head.scale'); words, worst, rows = [], 0, []
     zones = (("fringe", IRIS_C[1] + 6, IRIS_C[1] + 24), ("nose bridge", NOSE_Z + 8, IRIS_C[1] - 3), ("nose", NOSE_Z - 5, NOSE_Z + 7), ("upper lip", MOUTH_Z + 1, NOSE_Z - 6), ("lower lip", MOUTH_Z - 7, MOUTH_Z), ("chin", 1, MOUTH_Z - 8))
     for n, lo, hi in zones:
         z = np.arange(lo, hi, .5); d = np.interp(z, b[:, 0], b[:, 1]) - np.interp(z, a[:, 0], a[:, 1]); i = int(np.abs(d).argmax()); m = float(d[i]); worst = max(worst, abs(m)); rows.append((n, round(float(d.mean()), 2), round(m, 2), round(float(z[i]), 1)))
@@ -49,6 +50,23 @@ def profile(q, OC, OR):
     if tb > ta*1.35 + 1.5: words.append(f"the chin is sharper than the drawing in side view (bend {tb:.0f} against {ta:.0f} degrees per unit)")
     elif ta > tb*1.35 + 1.5: words.append(f"the chin is rounder than the drawing in side view (bend {tb:.0f} against {ta:.0f} degrees per unit)")
     return dict(zones=rows, max=round(worst, 2), chin_bend=[round(ta, 1), round(tb, 1)]), words
+hexa = lambda c: "#" + "".join(f"{int(round(float(np.clip(x, 0, 1))*255)):02X}" for x in c)
+def detail(n, q, C, M, F, G, IC, IR, u):
+    """enlarged pairs, and what the outline cannot tell: colours and the amount of drawn detail, per height"""
+    H, W = F.shape; z = q['zoom']; tall = q['crop'][3]/q['scale'] > 450; parts = ("1_head", "2_body", "3_legs", "4_feet") if tall else ("1_top", "2_bottom"); cut = (0, .16, .43, .8, 1) if tall else (0, .55, 1); rows = np.nonzero((F | G).any(1))[0]; words, gap = [], []
+    if not len(rows): return dict(colour_gap=0, notes=[])
+    top, hi = rows[0], np.ptp(rows) + 1
+    for name, c0, c1 in zip(parts, cut, cut[1:]):
+        y0, y1 = int(top + c0*hi), max(int(top + c1*hi), int(top + c0*hi) + 8); m = (F | G)[y0:y1]; cols = np.nonzero(m.any(0))[0]
+        if not len(cols): continue
+        x0, x1 = max(cols[0] - 10, 0), min(cols[-1] + 10, W); k = min(3., 1100/(x1 - x0), 1100/(y1 - y0)); w_, h_ = int((x1 - x0)*k), int((y1 - y0)*k); a, b = (P.crop(A_, x0, y0, x1 - x0, y1 - y0, w_, h_)[..., :3] for A_ in (C, M)); P.save(np.concatenate([a, np.ones((h_, 8, 3), np.float32)*.3, b], 1), os.path.join(D, "closeups", f"{n}_{name}.png"))
+        both = F[y0:y1] & G[y0:y1]
+        if both.sum() < 200: continue
+        ca, cb = (np.median(A_[y0:y1][both][:, :3], 0) for A_ in (C, M)); d = cb - ca; gap.append(float(np.abs(d).mean())); la, lb = (IC[y0:y1].sum()/both.sum(), IR[y0:y1].sum()/both.sum())
+        if np.abs(d).max() > .045: words.append(f"{name[2:]}: the main colour is {'lighter' if d.mean() > .01 else 'darker' if d.mean() < -.01 else 'of another hue'} than the drawing ({hexa(cb)} against {hexa(ca)})")
+        if la > .004 and lb < la*.5: words.append(f"{name[2:]}: only {lb/la*100:.0f} % of the drawn inner lines (folds, strands, seams are missing)")
+        elif lb > .01 and lb > la*2.2: words.append(f"{name[2:]}: {lb/max(la, 1e-4):.1f} times as many inner lines as the drawing (too busy, or broken edges)")
+    return dict(colour_gap=round(float(np.mean(gap)) if gap else 0., 3), notes=words)
 out = {}
 for n in NAMES:
     if n not in V: raise SystemExit(f"! ERROR no view '{n}' in reference.views (there are: {', '.join(V)})")
@@ -63,10 +81,12 @@ for n in NAMES:
     for b in range(bands):                                                      # where is the figure wider or narrower than the drawing
         y0, y1 = b*H//bands, (b + 1)*H//bands; both = F[y0:y1].any(1) & G[y0:y1].any(1); wc, wr = [np.mean([np.ptp(np.nonzero(r_)[0]) for r_ in M_[y0:y1][both]])/u if both.sum() > 8 else 0 for M_ in (F, G)]
         if max(wc, wr) > 3 and abs(wr - wc) > max(3.5, .05*wc): h = (q['ground'] - (q['crop'][1] + (y0 + y1)/2/z))/q['scale']; words.append(f"at height {h:.0f} the model is {abs(wr - wc):.0f} units {'wider' if wr > wc else 'narrower'} than the drawing")
+    e.update(detail(n, q, C, M, F, G, IC, IR, u))
     if q.get('profile'): e['profile'], w = profile(q, OC, OR); words += w
-    e['ok'] = bool(mean <= t['silhouette_mean'] and p90 <= t['silhouette_p90'] and (not q.get('profile') or e['profile']['max'] <= t['profile_max'])); e['differences'] = words; out[n] = e; print("!", "PASS" if e['ok'] else "FAIL", n, json.dumps({k: v for k, v in e.items() if k not in ('differences', 'ok')})); [print("!      -", w) for w in words]
+    e['ok'] = bool(mean <= t['silhouette_mean'] and p90 <= t['silhouette_p90'] and (not q.get('profile') or e['profile']['max'] <= t['profile_max'])); e['differences'] = words; out[n] = e; print("!", "PASS" if e['ok'] else "FAIL", n, json.dumps({k: v for k, v in e.items() if k not in ('differences', 'ok', 'notes')})); [print("!      -", w) for w in words]
 have = {("front" if abs(v['angle']) < 12 else "side" if 78 < abs(v['angle']) < 102 else "back" if abs(v['angle']) > 160 else "three-quarter") for v in V.values()}; miss = {"front", "side", "three-quarter"} - have
 if miss: print("! NOTE these views are not compared yet:", ", ".join(sorted(miss)), "- add them to reference.views if the drawing has them")
+for n, e in out.items(): [print("!      ~", n, w) for w in e.get('notes', [])]
 # one result file per view, so that several views can be compared at the same time
 for n, e in out.items(): json.dump(e, open(os.path.join(D, n + ".json"), "w"), indent=1)
 print("! pictures:", D)

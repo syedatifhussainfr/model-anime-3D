@@ -3,3 +3,14 @@ __pycache__/
 *.blend1
 .DS_Store
 Thumbs.db
+# results of a character never belong into the skill
+/skills/*/out/
+/skills/*/work/
+/skills/*/logs/
+/skills/*/compare/
+/skills/*/library/
+*.blend
+*.png
+*.jpg
+*.fbx
+*.glb

@@ -4,7 +4,7 @@ import colorsys, json, os
 HERE = os.path.dirname(os.path.abspath(__file__)); SKILL = os.path.dirname(os.path.dirname(HERE))
 PROJECT = os.path.abspath(os.environ.get("CHAR_PROJECT") or os.getcwd())
 FILE = os.environ.get("CHAR_SETTINGS") or os.path.join(PROJECT, "character.json")
-FREE = ("reference.views", "shells", "notes")                      # free-form parts: not checked against base.json
+FREE = ("reference.views", "hair.from_drawing", "shells", "notes")                      # free-form parts: not checked against base.json
 def load(p):
     with open(p, encoding="utf-8") as f: return json.load(f)
 def merge(a, b, path=""):
@@ -17,6 +17,7 @@ def merge(a, b, path=""):
     return out
 BASE = load(os.path.join(SKILL, "settings", "base.json")); USER = load(FILE) if os.path.exists(FILE) else {}
 S = merge(BASE, USER)
+HEIGHT = S["height_m"]; S["height_m"] = HEIGHT*942/(782 + 160*S["head"]["scale"])       # everything is measured with the standard head (ground 0, chin 782, crown 942); a smaller or larger head must not change the real height
 def rgb(h): h = h.lstrip("#"); return [int(h[i:i+2], 16)/255 for i in (0, 2, 4)]
 def derive(base0, sub0, base1):
     """shade that belongs to a new main colour: keeps the hue step, saturation ratio and brightness ratio of the default pair"""
